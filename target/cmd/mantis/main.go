@@ -37,6 +37,10 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "jobs" {
 		os.Exit(runJobs(os.Args[1:], os.Stdout, inventory.Load))
 	}
+	if len(os.Args) > 1 && os.Args[1] == "import" {
+		// Epic 974: legacy extraction and load rehearsal.
+		os.Exit(runImport(os.Args[1:], os.Getenv, os.Stdout, os.Stderr))
+	}
 	if len(os.Args) > 1 && os.Args[1] == "migrate" {
 		if len(os.Args) != 3 {
 			log.Fatal("usage: mantis migrate plan|apply")
