@@ -109,3 +109,66 @@ func TestIssueInspectorUsesImportedWorkflowIdentity(t *testing.T) {
 		t.Fatalf("Inspector workflow identity = %q %q, err=%v", detail.Status, detail.Resolution, err)
 	}
 }
+
+type issueSnapshotProfiles struct {
+	issues.ProfileReader
+	afterIssueRead func()
+}
+
+func (p *issueSnapshotProfiles) Username(actor string) (string, bool) {
+	if p.afterIssueRead != nil {
+		afterRead := p.afterIssueRead
+		p.afterIssueRead = nil
+		afterRead()
+	}
+	return p.ProfileReader.Username(actor)
+}
+
+// TestCase ddac91db-8c10-4165-bd14-b29f3b6ea67b.
+func TestIssueInspectorEditAndActivityShareSnapshot(t *testing.T) {
+	db, issueID := noteFixture(t)
+	db.exec(t, "GRANT UPDATE (summary,description,steps,additional_information,priority,assignee_id,status,legacy_status,write_revision) ON issues TO "+db.role)
+	db.exec(t, "GRANT EXECUTE ON FUNCTION append_issue_change(uuid,bigint,text,timestamptz,jsonb,jsonb) TO "+db.role)
+	db.exec(t, "UPDATE project_members SET role_level=70 WHERE project_id=$1 AND actor_id=$2", pilotProject, firstActor)
+	db.exec(t, "INSERT INTO project_members (project_id,actor_id,role_level) VALUES ($1,$2,55)", pilotProject, secondActor)
+	projectStore := projectpostgres.New(db.pool)
+	identityProfiles := app.IssueProfiles{Identity: db.server.sessions}
+	writer := issuepostgres.NewIssueReader(db.pool, projectStore, identityProfiles)
+	ctx := context.Background()
+	profiles := &issueSnapshotProfiles{ProfileReader: identityProfiles}
+	reader := issuepostgres.NewIssueReader(db.pool, projectStore, profiles)
+	initial, err := reader.ReadIssue(ctx, firstActor, issueID)
+	if err != nil || initial.Edit == nil || !initial.Edit.CanEdit || !initial.Edit.CanAssign {
+		t.Fatalf("read initial editable snapshot: %+v, %v", initial.Edit, err)
+	}
+
+	summary, priority, assignee := "Concurrent summary", 40, secondActor
+	committed := false
+	profiles.afterIssueRead = func() {
+		// The Inspector has read the issue row and has yet to query its activity.
+		result, err := writer.EditIssue(ctx, firstActor, issues.IssueEditDraft{
+			IssueID: issueID, Revision: initial.Edit.Revision,
+			Summary: &summary, Priority: &priority, Assignee: &assignee,
+		})
+		if err != nil || result.Revision != initial.Edit.Revision+1 {
+			t.Fatalf("interleaved edit failed: %+v, %v", result, err)
+		}
+		committed = true
+	}
+	before, err := reader.ReadIssue(ctx, firstActor, issueID)
+	if err != nil || !committed || before.Edit == nil || before.Summary != initial.Summary ||
+		before.Edit.Revision != initial.Edit.Revision || before.Edit.Priority != initial.Edit.Priority ||
+		before.Edit.Assignee != initial.Edit.Assignee || len(before.History) != len(initial.History) {
+		t.Fatalf("Inspector mixed precommit issue state and activity: %+v, %v", before, err)
+	}
+	after, err := reader.ReadIssue(ctx, firstActor, issueID)
+	if err != nil || after.Edit == nil || after.Summary != summary || after.Edit.Priority != priority ||
+		after.Edit.Assignee != assignee || after.Edit.Revision != initial.Edit.Revision+1 ||
+		len(after.History) != len(initial.History)+1 {
+		t.Fatalf("Inspector did not switch to the committed issue and activity: %+v, %v", after, err)
+	}
+	event := after.History[len(after.History)-1]
+	if event.Type != "issue_edited" || event.OccurredAt == nil {
+		t.Fatalf("committed edit activity = %+v", event)
+	}
+}
