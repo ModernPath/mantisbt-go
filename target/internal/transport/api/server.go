@@ -46,7 +46,21 @@ type nativeRoute struct {
 
 type principalKey struct{}
 
+// AccountProfiles exposes only the safe projection for a verified owner.
+type AccountProfiles interface {
+	Profile(actorID string) (identity.Profile, bool)
+}
+
+// Options captures native availability and account composition at startup.
+type Options struct {
+	Offline  bool
+	Disabled bool
+	Version  string
+	Profiles AccountProfiles
+}
+
 type Server struct {
+	options   Options
 	routes    *http.ServeMux
 	patterns  map[string]*nativeRoute
 	tokens    Tokens
@@ -54,11 +68,20 @@ type Server struct {
 	authority string
 }
 
-func New(tokens Tokens, scope Scope, authority string) *Server {
+func New(tokens Tokens, scope Scope, authority string, options ...Options) *Server {
+	var config Options
+	if len(options) > 0 {
+		config = options[0]
+	}
+	if config.Version == "" {
+		config.Version = defaultNativeVersion
+	}
 	server := &Server{
-		tokens: tokens, scope: scope, authority: authority,
+		options: config,
+		tokens:  tokens, scope: scope, authority: authority,
 		routes: http.NewServeMux(), patterns: make(map[string]*nativeRoute),
 	}
+	server.Handle(http.MethodGet, "/api/v1/users/me", server.account)
 	server.Handle(http.MethodPost, ownTokenPath, server.create)
 	server.Handle(http.MethodDelete, ownTokenPath+"/{id}", func(w http.ResponseWriter, r *http.Request, principal identity.Principal) {
 		server.revoke(w, r, principal, r.PathValue("id"))
@@ -81,7 +104,9 @@ func (s *Server) Handle(method, pattern string, handler AuthorizedHandler) {
 				methodNotAllowed(w, strings.Join(route.methods, ", "))
 				return
 			}
-			handler(w, r, r.Context().Value(principalKey{}).(identity.Principal))
+			if prepareNativeBody(w, r) {
+				handler(w, r, r.Context().Value(principalKey{}).(identity.Principal))
+			}
 		})
 		s.patterns[pattern] = route
 	}
@@ -109,7 +134,9 @@ func Mount(browser http.Handler, native *Server) http.Handler {
 // ServeHTTP keeps the TLS and canonical-authority checks of the browser
 // adapter, then authenticates the Bearer token before routing.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
+	if !s.nativeMetadata(w, r) {
+		return
+	}
 	if r.TLS == nil || r.Host != s.authority {
 		WriteError(w, r, http.StatusBadRequest, "invalid_request", "Invalid request authority.", nil)
 		return
@@ -117,6 +144,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	value, ok := bearer(r)
 	if !ok {
 		unauthenticated(w)
+		return
+	}
+	if s.tokens == nil {
+		WriteError(w, r, http.StatusServiceUnavailable, "unavailable", "Service unavailable.", nil)
 		return
 	}
 	principal, err := s.tokens.Authenticate(r.Context(), value)
@@ -132,6 +163,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if s.options.Disabled {
+		WriteError(w, r, http.StatusServiceUnavailable, "api_disabled", "API disabled.", nil)
+		return
+	}
+
 	// Native errors use the same envelope on unregistered and noncanonical
 	// paths. Suppress ServeMux's automatic redirect for a cleaned path.
 	requestPath := r.URL.EscapedPath()
@@ -141,6 +177,31 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.routes.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), principalKey{}, principal)))
+}
+
+// prepareNativeBody bounds every registered handler, including handlers that
+// don't otherwise consume a request body. Preserve accepted bytes for decoding.
+func prepareNativeBody(w http.ResponseWriter, r *http.Request) bool {
+	if r.ContentLength > maxNativeBytes {
+		WriteError(w, r, http.StatusBadRequest, "validation_failed", "Invalid request body.", nil)
+		return false
+	}
+	if r.Body == nil || r.Body == http.NoBody {
+		return true
+	}
+	raw, err := io.ReadAll(io.LimitReader(r.Body, maxNativeBytes+1))
+	if err != nil || len(raw) > maxNativeBytes {
+		WriteError(w, r, http.StatusBadRequest, "validation_failed", "Invalid request body.", nil)
+		return false
+	}
+	body := r.Body
+	r.Body = bufferedNativeBody{Reader: bytes.NewReader(raw), Closer: body}
+	return true
+}
+
+type bufferedNativeBody struct {
+	io.Reader
+	io.Closer
 }
 
 // bearer reads exactly one "Authorization: Bearer <value>" header

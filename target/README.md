@@ -83,6 +83,28 @@ schema, packaged ledger and runtime privileges before binding HTTPS. Open
 the existing sign-in flow. The automated demo in `tests/run.sh --demo` provisions
 its own isolated database and applies the same packaged migrations.
 
+## Native API responses
+
+Native responses under `/api/` carry `Cache-Control: no-store, no-cache,
+must-revalidate, max-age=0` and a new `X-Request-Id` for each request. Responses
+also carry `X-Mantis-Version` unless the service is offline. Release builds
+can set the version with `-ldflags '-X main.version=<version>'`. The default
+is `2.30.0-dev`.
+
+Set `MANTIS_PILOT_OFFLINE=1` to return `503 service_offline` before token
+authentication, or `MANTIS_PILOT_API_ENABLED=0` to return `503 api_disabled`
+after successful bearer authentication. These controls are read at startup
+and apply to the native API. `/readyz` retains its independent result.
+
+`GET /api/v1/users/me` returns the authenticated owner's permitted profile
+and the presenting token's ID, name, expiry and scope. Errors use `code` and
+`message` with `fields` for applicable request validation errors. The request
+ID stays in the response header. Native JSON request bodies are capped at
+16,384 bytes. Collections using the page helpers accept one-based `page`
+(default 1) and `per_page` from 1 to 250 (default 50). Page responses provide
+`items`, `page`, `per_page` and `links` with effective parameters. A page past
+the end has an empty `items` array and, when applicable, a previous link.
+
 ## Diagnose a deployment
 
 An Administrator opens Installation Information at `/workspace/admin`, with

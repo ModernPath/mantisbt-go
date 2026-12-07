@@ -82,8 +82,8 @@ func TestNativeAuthenticationKeepsTransportChecks(t *testing.T) {
 			}
 			w := f.native(method, path, "Bearer "+value, `{"name":"refused"}`, change)
 			expectStatus(t, w, http.StatusBadRequest, label)
-			if got := w.Header().Get("Cache-Control"); got != "no-store" {
-				t.Fatalf("%s %s: Cache-Control %q; want no-store", label, method, got)
+			if got := w.Header().Get("Cache-Control"); got != nativeExpectedCacheControl {
+				t.Fatalf("%s %s: Cache-Control %q; want %q", label, method, got, nativeExpectedCacheControl)
 			}
 			if got := w.Header().Get("WWW-Authenticate"); got != "" {
 				t.Fatalf("%s %s: WWW-Authenticate %q on a transport refusal", label, method, got)
@@ -98,8 +98,8 @@ func TestNativeAuthenticationKeepsTransportChecks(t *testing.T) {
 		"unauthenticated": f.native(http.MethodPost, nativeCreate, "", `{"name":"refused"}`, nil),
 		"valid":           f.bearer(http.MethodPost, nativeCreate, value, `{"name":"over TLS"}`),
 	} {
-		if got := w.Header().Get("Cache-Control"); got != "no-store" {
-			t.Fatalf("%s: Cache-Control %q; want no-store", label, got)
+		if got := w.Header().Get("Cache-Control"); got != nativeExpectedCacheControl {
+			t.Fatalf("%s: Cache-Control %q; want %q", label, got, nativeExpectedCacheControl)
 		}
 		if label == "valid" {
 			if created := decodeCreated(t, w); created.User.ID != ownerID {
