@@ -1,0 +1,33 @@
+{
+  "browser": {
+    "consumed_token_refused": true,
+    "duration_minutes": 97,
+    "edit_event_actors": [
+      "demo_reporter",
+      "demo_reporter",
+      "fixture_reviewer"
+    ],
+    "missing_token_http": 403,
+    "other_threshold_http": 403,
+    "owner_threshold_http": 403,
+    "read_only_http": 403,
+    "return_to_note_http": 302,
+    "trimmed_text_persisted": true
+  },
+  "legacy_reference": "3c2f93d64fee9783154415b1aee99f733818601e",
+  "revision": {
+    "max_characters": 65535,
+    "new_text_revision_timestamps_and_history": true,
+    "original_revision_preserved": true,
+    "rejected_length_http": 400,
+    "unchanged_text_kept_storage_and_history_unchanged": true
+  },
+  "soap": {
+    "missing_note_and_blank_text_refused": true,
+    "note_timestamp_updated": true,
+    "optional_visibility_changed_before_text_history": true,
+    "permitted_owner_and_other_editor_succeeded": true,
+    "project_readwrite_threshold_enforced": true,
+    "unauthorized_other_refused": true
+  }
+}

@@ -84,6 +84,25 @@ func main() {
 		handler.AttachReportOptions(reader)
 		issueReader := reportstore.NewIssueReader(pool, reader, app.IssueProfiles{Identity: sessions})
 		handler.AttachIssueRead(issues.NewReading(issueReader))
+		handler.AttachAttachmentReader(issueReader)
+		if err := handler.AttachAttachmentUpload(issueReader); err != nil {
+			log.Fatal("could not initialize issue attachment upload")
+		}
+		if err := handler.AttachAttachmentRemoval(issueReader); err != nil {
+			log.Fatal("could not initialize issue attachment removal")
+		}
+		if err := handler.AttachNoteCreation(issueReader); err != nil {
+			log.Fatal("could not initialize issue note creation")
+		}
+		if err := handler.AttachNoteEditing(issueReader); err != nil {
+			log.Fatal("could not initialize issue note editing")
+		}
+		if err := handler.AttachNoteVisibility(issueReader); err != nil {
+			log.Fatal("could not initialize issue note visibility")
+		}
+		if err := handler.AttachNoteDeletion(issueReader); err != nil {
+			log.Fatal("could not initialize issue note removal")
+		}
 		pageSize := 20
 		if setting := os.Getenv("MANTIS_PILOT_COMPAT_PAGE_SIZE"); setting != "" {
 			pageSize, err = strconv.Atoi(setting)

@@ -1,0 +1,150 @@
+{
+  "add_refusals": {
+    "missing_form_token": {
+      "http": 403,
+      "legacy_error": 2800
+    },
+    "note_text_revision_and_history_counts_unchanged": true,
+    "read_only_after_form_opened": {
+      "http": 403,
+      "legacy_error": 1103
+    }
+  },
+  "author": "demo_reporter",
+  "create": {
+    "author_can_read": true,
+    "http": 302,
+    "peer_can_read": false,
+    "privileged_can_read": true,
+    "stored_body": "Synthetic note before edit",
+    "stored_visibility": 50
+  },
+  "delete": {
+    "confirmed": true,
+    "http": 302,
+    "peer_can_read": false,
+    "stored_note_exists": false
+  },
+  "edit": {
+    "http": 302,
+    "revisions_before_delete": [
+      "Synthetic note before edit",
+      "Synthetic note after edit"
+    ],
+    "stored_body": "Synthetic note after edit"
+  },
+  "history": [
+    "note_added",
+    "note_updated",
+    "note_visibility_changed",
+    "note_visibility_changed",
+    "note_deleted"
+  ],
+  "issue": 701,
+  "legacy_reference": "3c2f93d64fee9783154415b1aee99f733818601e",
+  "make_public": {
+    "http": 302,
+    "peer_can_read": true,
+    "peer_direct_edit_http": 403,
+    "peer_edit_form_visible": false,
+    "stored_visibility": 10
+  },
+  "read_only": {
+    "author_add_form_visible": false
+  },
+  "revision_and_activity": {
+    "deleted_author_and_privileged_history": [
+      {
+        "actor": "demo_reporter",
+        "event": "Note Added",
+        "revision_link": false
+      },
+      {
+        "actor": "demo_reporter",
+        "event": "Note Edited",
+        "revision_link": false
+      },
+      {
+        "actor": "demo_reporter",
+        "event": "Note View State",
+        "revision_link": false
+      },
+      {
+        "actor": "demo_reporter",
+        "event": "Note View State",
+        "revision_link": false
+      },
+      {
+        "actor": "demo_reporter",
+        "event": "Note Deleted",
+        "revision_link": false
+      }
+    ],
+    "deleted_peer_history": [],
+    "deleted_revision_bodies_and_attribution_retained_in_database": true,
+    "deleted_revision_http": {
+      "author": 403,
+      "peer": 403,
+      "privileged": 403
+    },
+    "private_peer_history": [],
+    "private_privileged_history": [
+      {
+        "actor": "demo_reporter",
+        "event": "Note Added",
+        "revision_link": false
+      },
+      {
+        "actor": "demo_reporter",
+        "event": "Note Edited",
+        "revision_link": true
+      },
+      {
+        "actor": "demo_reporter",
+        "event": "Note View State",
+        "revision_link": false
+      },
+      {
+        "actor": "demo_reporter",
+        "event": "Note View State",
+        "revision_link": false
+      }
+    ],
+    "private_revision_http": {
+      "peer": 403,
+      "privileged": 200
+    },
+    "public_peer_history": [
+      {
+        "actor": "demo_reporter",
+        "event": "Note Added",
+        "revision_link": false
+      },
+      {
+        "actor": "demo_reporter",
+        "event": "Note Edited",
+        "revision_link": false
+      },
+      {
+        "actor": "demo_reporter",
+        "event": "Note View State",
+        "revision_link": false
+      }
+    ]
+  },
+  "transitions": {
+    "make_private": {
+      "author_can_read_and_match": true,
+      "http": 302,
+      "peer_can_read_after": false,
+      "peer_search_match_after": false,
+      "peer_search_match_before": true,
+      "privileged_can_read_and_match": true,
+      "stored_visibility": 50
+    },
+    "unchanged_edit": {
+      "body_revision_update_history_and_timestamps_unchanged": true,
+      "http": 302
+    }
+  }
+}

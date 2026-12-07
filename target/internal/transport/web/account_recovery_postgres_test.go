@@ -29,10 +29,10 @@ func TestAccountRecoveryPostgres(t *testing.T) {
 	db := openReportingDB(t)
 	for _, mig := range []string{
 		"0005_queue_presentation.sql", "0006_filter_compatibility.sql",
-		"0007_project_status.sql", "0008_named_views.sql",
-		"0009_project_membership_governance.sql", "0010_csv_export_policy.sql",
-		"0011_project_metadata_governance.sql", "0012_workflow_policy.sql",
-		"0013_scoped_settings.sql", "0014_account_recovery.sql",
+		"0014_project_status.sql", "0015_named_views.sql",
+		"0016_project_membership_governance.sql", "0017_csv_export_policy.sql",
+		"0018_project_metadata_governance.sql", "0019_workflow_policy.sql",
+		"0020_scoped_settings.sql", "0021_account_recovery.sql",
 	} {
 		sqlBytes, err := os.ReadFile("../../../migrations/" + mig)
 		if err != nil {

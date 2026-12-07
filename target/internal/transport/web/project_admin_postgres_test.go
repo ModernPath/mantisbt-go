@@ -27,7 +27,7 @@ func (failingGovernanceReader) LookupManageable(context.Context, string, project
 func setupAdminFixture(t *testing.T) (*reportingDB, *Server, map[string]string) {
 	t.Helper()
 	db := openReportingDB(t)
-	for _, mig := range []string{"0005_queue_presentation.sql", "0006_filter_compatibility.sql", "0007_project_status.sql", "0008_named_views.sql"} {
+	for _, mig := range []string{"0005_queue_presentation.sql", "0006_filter_compatibility.sql", "0014_project_status.sql", "0015_named_views.sql"} {
 		sqlBytes, err := os.ReadFile("../../../migrations/" + mig)
 		if err != nil {
 			t.Fatal(err)

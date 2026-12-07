@@ -21,7 +21,7 @@ import (
 // SR-361-0 criterion 73ded70c-015d-4c22-85e8-4b164361133f; TestCase 3a6d807f-5211-4a68-840f-f3527a13f932.
 func TestCSVExportPostgres(t *testing.T) {
 	db := openReportingDB(t)
-	for _, mig := range []string{"0005_queue_presentation.sql", "0006_filter_compatibility.sql", "0007_project_status.sql", "0008_named_views.sql", "0009_project_membership_governance.sql", "0010_csv_export_policy.sql"} {
+	for _, mig := range []string{"0005_queue_presentation.sql", "0006_filter_compatibility.sql", "0014_project_status.sql", "0015_named_views.sql", "0016_project_membership_governance.sql", "0017_csv_export_policy.sql"} {
 		sqlBytes, err := os.ReadFile("../../../migrations/" + mig)
 		if err != nil {
 			t.Fatal(err)

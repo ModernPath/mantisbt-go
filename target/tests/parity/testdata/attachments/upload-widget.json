@@ -1,0 +1,17 @@
+{
+  "allowed_extension": ".txt",
+  "configured_max_bytes": 4096,
+  "fallback_invalid_extension_http": 400,
+  "fallback_invalid_extension_issue_created": false,
+  "invalid_extension_warned": true,
+  "legacy_reference": "3c2f93d64fee9783154415b1aee99f733818601e",
+  "long_name_warned_and_remained_queued": true,
+  "ordinary_input_available": true,
+  "oversize_removed_with_warning": true,
+  "stored_files": {
+    "exact-limit.txt": 4096,
+    "pasted.txt": 19
+  },
+  "successful_multi_upload_http": 302,
+  "widget_rendered_issue_with_both_files": true
+}

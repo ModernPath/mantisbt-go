@@ -73,12 +73,6 @@ func readLimitedQueueReference(t *testing.T) map[string]limitedQueueMode {
 
 func attachLimitedQueueSearch(t *testing.T, db queueDB) {
 	t.Helper()
-	ddl, err := os.ReadFile("../../../migrations/0006_filter_compatibility.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	db.exec(t, string(ddl))
-	db.exec(t, "GRANT SELECT ON ALL TABLES IN SCHEMA "+db.schema+" TO "+db.role)
 	projects := projectpostgres.New(db.pool)
 	attachIssueDB(db.server, db.reportingDB, projects)
 	config, provider := app.PilotCompatibility(20, false)

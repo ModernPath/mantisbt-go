@@ -1,0 +1,26 @@
+{
+  "browser": {
+    "anonymous_private_http": 403,
+    "anonymous_public_http": 200,
+    "inline_png_bytes_and_type_matched": true,
+    "missing_inline_token_http": 403,
+    "private_peer_http": 403,
+    "signed_out_with_anonymous_disabled_http": 302,
+    "text_attachment_bytes_and_type_matched": true,
+    "unknown_file_http": 404,
+    "used_inline_token_http": 403
+  },
+  "legacy_reference": "3c2f93d64fee9783154415b1aee99f733818601e",
+  "rest": {
+    "inaccessible_issue_http": 403,
+    "private_file_filtered_for_peer": true,
+    "selected_file_metadata_and_base64_bytes": true
+  },
+  "soap": {
+    "authorized_downloads_matched": true,
+    "base64_on_wire": true,
+    "private_peer_fault": true,
+    "wrong_password_fault": true
+  },
+  "storage": "PostgreSQL database"
+}

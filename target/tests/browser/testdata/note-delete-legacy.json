@@ -1,0 +1,62 @@
+{
+  "author": "demo_reporter",
+  "create": {
+    "author_can_read": true,
+    "http": 302,
+    "peer_can_read": false,
+    "privileged_can_read": true,
+    "stored_body": "Synthetic note before edit",
+    "stored_visibility": 50
+  },
+  "delete": {
+    "confirmed": true,
+    "http": 302,
+    "peer_can_read": false,
+    "stored_note_exists": false
+  },
+  "edit": {
+    "http": 302,
+    "revisions_before_delete": [
+      "Synthetic note before edit",
+      "Synthetic note after edit"
+    ],
+    "stored_body": "Synthetic note after edit"
+  },
+  "history": [
+    "note_added",
+    "note_updated",
+    "note_visibility_changed",
+    "note_deleted"
+  ],
+  "issue": 701,
+  "legacy_reference": "3c2f93d64fee9783154415b1aee99f733818601e",
+  "linked_attachment": {
+    "authorized_downloads_matched_original_bytes": true,
+    "bytes": 51,
+    "deleted_download_http": {
+      "author": 404,
+      "peer": 404,
+      "privileged": 404
+    },
+    "filename": "synthetic-note-attachment.txt",
+    "note_delete_removed_attachment_row": true,
+    "private_download_http": {
+      "author": 200,
+      "peer": 403,
+      "privileged": 200
+    },
+    "public_peer_download_http": 200,
+    "sha256": "378e8268bedfdf8639907dde97222366cecafe5a480fcc837f0c2bc5a8675d61",
+    "upload_http": 302
+  },
+  "make_public": {
+    "http": 302,
+    "peer_can_read": true,
+    "peer_direct_edit_http": 403,
+    "peer_edit_form_visible": false,
+    "stored_visibility": 10
+  },
+  "read_only": {
+    "author_add_form_visible": false
+  }
+}
