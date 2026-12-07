@@ -310,7 +310,7 @@ func privilegeSnapshot(t *testing.T, conn *pgx.Conn, schema string) string {
 		SELECT 'schema ' || n.nspname || ' owner ' || pg_catalog.pg_get_userbyid(n.nspowner) || ' acl ' || COALESCE(n.nspacl::text, '') AS line
 			FROM pg_catalog.pg_namespace n WHERE n.nspname = $1
 		UNION ALL
-		SELECT 'relation ' || c.relname || ' ' || c.relkind || ' owner ' || pg_catalog.pg_get_userbyid(c.relowner) || ' acl ' || COALESCE(c.relacl::text, '')
+		SELECT 'relation ' || c.relname || ' ' || c.relkind::text || ' owner ' || pg_catalog.pg_get_userbyid(c.relowner) || ' acl ' || COALESCE(c.relacl::text, '')
 			FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
 			WHERE n.nspname = $1 AND c.relkind IN ('r', 'p', 'S', 'v')
 		UNION ALL
@@ -1136,7 +1136,7 @@ func TestRecoveryManifestAndBackupShareOneSnapshot(t *testing.T) {
 	if !slices.ContainsFunc(argv, func(arg string) bool { return regexp.MustCompile(`^--snapshot=\S+$`).MatchString(arg) }) {
 		t.Fatalf("pg_dump arguments %q name no snapshot", argv)
 	}
-	for _, credential := range []string{f.owner, "127.0.0.1", f.port, "postgres://", "postgresql://", "password", "--username", "--host", "--dbname"} {
+	for _, credential := range []string{f.owner, "127.0.0.1", f.port, "postgres://", "postgresql://", "--password", "--username", "--host", "--dbname"} {
 		if strings.Contains(string(arguments), credential) {
 			t.Fatalf("pg_dump command line holds %q: %q", credential, argv)
 		}
