@@ -216,7 +216,7 @@ func TestTransformVersionOneMapsIssueCodesAndTimes(t *testing.T) {
 		n := itoa(id)
 		want := strings.Join([]string{c.status, itoa(c.seed.status), c.resolution, itoa(c.seed.resolution), c.visible, c.assignee,
 			"70", "40", "30", "20", created, updated, "Issue " + n, "Body " + n, "Steps " + n, "Info " + n,
-			"b" + n, "v" + n, "f" + n, "t" + n, "p" + n, "o" + n, "ob" + n, "true"}, "|")
+			"b" + n, "v" + n, "f" + n, "t" + n, "p" + n, "o" + n, "ob" + n, "t"}, "|")
 		if got != want {
 			t.Fatalf("SR-379 c:9c887623 issue %d\n got %s\nwant %s", id, got, want)
 		}
@@ -272,7 +272,7 @@ func TestTransformVersionOneMapsProjectCategoryMemberNoteHistoryAndRelationshipC
 	projects := fixture.text(t, `SELECT string_agg(concat_ws(':', p.legacy_project_id, p.enabled, p.is_public, p.initial_status,
 		p.initial_resolution, p.initial_visibility, COALESCE(parent.legacy_project_id::text, '-')), ' ' ORDER BY p.legacy_project_id)
 		FROM @.projects p LEFT JOIN @.projects parent ON parent.id=p.parent_project_id`)
-	if projects != "761:true:true:new:open:public:- 762:true:false:new:open:public:761 766:false:true:new:open:public:761" {
+	if projects != "761:t:t:new:open:public:- 762:t:f:new:open:public:761 766:f:t:new:open:public:761" {
 		t.Fatalf("SR-379 c:5774cc0e projects %s", projects)
 	}
 	expectException(t, fixture, "projects", "767", enum)

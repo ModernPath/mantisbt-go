@@ -83,6 +83,58 @@ schema, packaged ledger and runtime privileges before binding HTTPS. Open
 the existing sign-in flow. The automated demo in `tests/run.sh --demo` provisions
 its own isolated database and applies the same packaged migrations.
 
+## Rehearse a legacy import
+
+The same binary extracts a legacy MantisBT PostgreSQL database at schema
+version 215 into a staging bundle and loads it into the application schema.
+This is a rehearsal on synthetic data, one source installation per schema.
+
+```sh
+./mantis import extract --source-instance KEY --projects 751,752 --out bundle
+./mantis import load --bundle bundle --actor-map actors.json
+./mantis import report --bundle bundle [--json]
+```
+
+`extract` connects with `MANTIS_LEGACY_DATABASE_URL`. Use a read-only login
+with `SELECT` on the legacy project, hierarchy, membership, category, issue,
+issue text, note, note text, history, relationship, monitor, file and config
+tables, and on `mantis_user_table (id, username, enabled, access_level)` only.
+Extraction refuses a role that can write any of them, a `database_version`
+other than 215 and a project that does not exist. It also reads each ancestor
+of a selected project. The bundle holds the projected rows, database-stored
+attachment bytes, a manifest that does not depend on the extraction time, and
+`receipt.json` with that time. Attachments stored on disk are manifest
+exceptions without bytes.
+
+`load` and `report` connect with `MANTIS_IMPORT_DATABASE_URL`, whose
+`search_path` is `MANTIS_APPLICATION_SCHEMA`, as a dedicated `mantis_import`
+login. The actor map is a JSON object from legacy account number to Go actor
+ID; accounts are not loaded. Give the import login only:
+
+- schema `USAGE`;
+- `SELECT, INSERT` on `legacy_actor_aliases`, `projects`, `project_categories`,
+  `project_members`, `issues`, `issue_history`, `issue_notes`,
+  `issue_note_activity`, `issue_relationships`, `issue_monitors`,
+  `issue_attachments`, `issue_attachment_activity` and
+  `issue_attachment_source_aliases`;
+- `USAGE` on the `issue_history`, `issue_note_activity` and
+  `issue_attachment_activity` identity sequences;
+- `SELECT, INSERT, UPDATE` on `migration_runs` and `migration_checkpoints`;
+- `SELECT, INSERT` on `migration_key_map` and `migration_exceptions`.
+
+The load refuses a superuser, a member of another role, the schema owner and a
+role with `CREATE` on the schema. It holds a migration-writer lock, so a second
+load exits nonzero, and it refuses a schema holding a run of the same source
+instance with another transform version. It verifies every row against the
+manifest before writing and commits batches of at most 500 rows (64 MiB of
+attachment bytes) with their key-map entries and checkpoint. A stopped load
+resumes after its last committed batch. A repeat load writes no domain row. A
+changed source row is recorded as `changed after load`, and a Go row already
+holding a legacy number or project name is a `conflict` that rolls back its
+batch and exits nonzero. Rows that cannot load are held and listed by
+`report` with their entity group, source key and reason. The runtime login
+needs no grant on the `migration_` tables.
+
 ## Diagnose a deployment
 
 An Administrator opens Installation Information at `/workspace/admin`, with
