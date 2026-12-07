@@ -557,7 +557,8 @@ var summaryReportTemplate = template.Must(template.New("summary-report").Parse(`
 <body><main><h1>Issue summary</h1>
 <h2>By status</h2><dl>{{range .Breakdowns}}{{if eq .Dimension "status"}}<dt><a href="/workspace?{{if $.Project}}project={{$.Project}}&{{end}}status={{.Key}}">{{.Label}}</a></dt><dd data-summary-status="{{.Label}}" data-open="{{.Open}}" data-resolved="{{.Resolved}}" data-closed="{{.Closed}}">{{.Total}}</dd>{{end}}{{end}}</dl>
 <h2>By project</h2><dl>{{range .Breakdowns}}{{if eq .Dimension "project"}}<dt><a href="/workspace?project={{.Key}}">{{.Label}}</a></dt><dd data-summary-project="{{.Label}}" data-project-id="{{.Key}}" data-open="{{.Open}}" data-resolved="{{.Resolved}}" data-closed="{{.Closed}}">{{.Total}}</dd>{{end}}{{end}}</dl>
-<h2>By category</h2><dl>{{range .Breakdowns}}{{if eq .Dimension "category"}}<dt>{{.Label}}</dt><dd data-summary-category="{{.Label}}" data-open="{{.Open}}" data-resolved="{{.Resolved}}" data-closed="{{.Closed}}">{{.Total}}</dd>{{end}}{{end}}</dl>
+<h2>By category</h2><dl>{{range .Breakdowns}}{{if eq .Dimension "category"}}<dt><a href="/workspace?{{if $.Project}}project={{$.Project}}&{{end}}category={{.Key}}">{{.Label}}</a></dt><dd data-summary-category="{{.Label}}" data-open="{{.Open}}" data-resolved="{{.Resolved}}" data-closed="{{.Closed}}">{{.Total}}</dd>{{end}}{{end}}</dl>
+<h2>By severity</h2><dl>{{range .Breakdowns}}{{if eq .Dimension "severity"}}<dt><a href="/workspace?{{if $.Project}}project={{$.Project}}&{{end}}severity={{.Key}}">{{.Label}}</a></dt><dd data-summary-severity="{{.Label}}" data-open="{{.Open}}" data-resolved="{{.Resolved}}" data-closed="{{.Closed}}">{{.Total}}</dd>{{end}}{{end}}</dl>
 </main>` + protectedHistory + `</body></html>`))
 
 func (h *compatibilityEndpoints) summary(w http.ResponseWriter, r *http.Request, req reporting.Request, raw map[string][]string) {

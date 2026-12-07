@@ -96,6 +96,9 @@ func (s *MetadataStore) CreateCategory(ctx context.Context, actorID string, auth
 	if err := s.authorizeProjectAdmin(ctx, tx, actorID, auth, projectID); err != nil {
 		return projects.CategoryItem{}, err
 	}
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1 || ':' || $2))`, projectID, name); err != nil {
+		return projects.CategoryItem{}, projects.ErrUnavailable
+	}
 	var exists bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM project_categories WHERE project_id = $1::uuid AND name = $2)`, projectID, name).Scan(&exists); err != nil {
 		return projects.CategoryItem{}, projects.ErrUnavailable
@@ -116,6 +119,42 @@ func (s *MetadataStore) CreateCategory(ctx context.Context, actorID string, auth
 		return projects.CategoryItem{}, projects.ErrUnavailable
 	}
 	return projects.CategoryItem{ID: cid, Name: name, Enabled: true}, nil
+}
+
+func (s *MetadataStore) RenameCategory(ctx context.Context, actorID string, auth projects.SiteAuthority, projectID, categoryID, rawName string) error {
+	if !id.IsCanonical(categoryID) {
+		return projects.ErrAdminProjectNotFound
+	}
+	name, err := projects.NormalizeMetadataName(rawName)
+	if err != nil {
+		return err
+	}
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted, AccessMode: pgx.ReadWrite})
+	if err != nil {
+		return projects.ErrUnavailable
+	}
+	defer tx.Rollback(ctx)
+	if err := s.authorizeProjectAdmin(ctx, tx, actorID, auth, projectID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1 || ':' || $2))`, projectID, name); err != nil {
+		return projects.ErrUnavailable
+	}
+	var exists bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM project_categories WHERE project_id = $1::uuid AND name = $2 AND id <> $3::uuid)`, projectID, name, categoryID).Scan(&exists); err != nil {
+		return projects.ErrUnavailable
+	}
+	if exists {
+		return projects.ErrDuplicateMetadata
+	}
+	tag, err := tx.Exec(ctx, `UPDATE project_categories SET name = $3 WHERE project_id = $1::uuid AND id = $2::uuid`, projectID, categoryID, name)
+	if err != nil {
+		return projects.ErrUnavailable
+	}
+	if tag.RowsAffected() == 0 {
+		return projects.ErrAdminProjectNotFound
+	}
+	return tx.Commit(ctx)
 }
 
 func (s *MetadataStore) RetireCategory(ctx context.Context, actorID string, auth projects.SiteAuthority, projectID, categoryID string) error {
@@ -187,6 +226,36 @@ func (s *MetadataStore) CreateVersion(ctx context.Context, actorID string, auth 
 		return projects.VersionItem{}, projects.ErrUnavailable
 	}
 	return projects.VersionItem{ID: vid, Name: name, Released: released, Retired: false}, nil
+}
+
+func (s *MetadataStore) RenameVersion(ctx context.Context, actorID string, auth projects.SiteAuthority, projectID, versionID, rawName string) error {
+	if !id.IsCanonical(versionID) {
+		return projects.ErrAdminProjectNotFound
+	}
+	name, err := projects.NormalizeMetadataName(rawName)
+	if err != nil {
+		return err
+	}
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted, AccessMode: pgx.ReadWrite})
+	if err != nil {
+		return projects.ErrUnavailable
+	}
+	defer tx.Rollback(ctx)
+	if err := s.authorizeProjectAdmin(ctx, tx, actorID, auth, projectID); err != nil {
+		return err
+	}
+	tag, err := tx.Exec(ctx, `UPDATE project_versions SET name = $3 WHERE project_id = $1::uuid AND id = $2::uuid`, projectID, versionID, name)
+	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			return projects.ErrDuplicateMetadata
+		}
+		return projects.ErrUnavailable
+	}
+	if tag.RowsAffected() == 0 {
+		return projects.ErrAdminProjectNotFound
+	}
+	return tx.Commit(ctx)
 }
 
 func (s *MetadataStore) RetireVersion(ctx context.Context, actorID string, auth projects.SiteAuthority, projectID, versionID string) error {

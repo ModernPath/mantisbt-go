@@ -53,10 +53,12 @@ type CustomFieldItem struct {
 type MetadataService interface {
 	ListCategories(ctx context.Context, actorID string, auth SiteAuthority, projectID string, limit, offset int) ([]CategoryItem, error)
 	CreateCategory(ctx context.Context, actorID string, auth SiteAuthority, projectID, name string) (CategoryItem, error)
+	RenameCategory(ctx context.Context, actorID string, auth SiteAuthority, projectID, categoryID, name string) error
 	RetireCategory(ctx context.Context, actorID string, auth SiteAuthority, projectID, categoryID string) error
 
 	ListVersions(ctx context.Context, actorID string, auth SiteAuthority, projectID string, limit, offset int) ([]VersionItem, error)
 	CreateVersion(ctx context.Context, actorID string, auth SiteAuthority, projectID, name string, released bool) (VersionItem, error)
+	RenameVersion(ctx context.Context, actorID string, auth SiteAuthority, projectID, versionID, name string) error
 	RetireVersion(ctx context.Context, actorID string, auth SiteAuthority, projectID, versionID string) error
 
 	ListProjectFields(ctx context.Context, actorID string, auth SiteAuthority, projectID string, limit, offset int) ([]CustomFieldItem, error)

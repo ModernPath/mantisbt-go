@@ -268,7 +268,7 @@ var namedViewsTmpl = template.Must(template.New("named-views").Parse(`<!doctype 
       <input type="hidden" name="form_token" value="{{$.CompatToken}}">
       <input type="hidden" name="project" value="{{$.Scope}}">
       <input type="hidden" name="action" value="restore">
-      <input type="hidden" name="filter" value="{{.ID}}">
+      <input type="hidden" name="named_filter" value="{{.ID}}">
       <button type="submit">Apply to workspace</button>
     </form>
     {{end}}

@@ -187,4 +187,10 @@ var settingsReportingTmpl = template.Must(template.New("settings-reporting").Par
   <input type="number" name="page_size" min="1" max="200" required>
   <button type="submit">Save</button>
 </form>
+<form method="post" action="/workspace/admin/settings/reporting">
+  <input type="hidden" name="form_proof" value="{{.FormProof}}">
+  <input type="hidden" name="project" value="{{.Scope}}">
+  <input type="hidden" name="action" value="restore">
+  <button type="submit">Restore default</button>
+</form>
 </body></html>`))

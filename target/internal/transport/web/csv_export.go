@@ -129,6 +129,12 @@ func (s *Server) handleCSVExportRoute(w http.ResponseWriter, r *http.Request, pa
 		Status:  strings.TrimSpace(q.Get("status")),
 		Session: requestSession(r),
 	}
+	if req.View == "temporary" && s.compatibilityFilters != nil {
+		if err := s.compatibilityFilters.resolve(&req); err != nil {
+			http.Error(w, "Temporary filter unavailable.", http.StatusNotFound)
+			return true
+		}
+	}
 	cols := parseCSVColumns(q.Get("columns"))
 
 	var buf bytes.Buffer

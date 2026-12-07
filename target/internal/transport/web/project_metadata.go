@@ -143,15 +143,21 @@ func (s *Server) projectMetadataPost(w http.ResponseWriter, r *http.Request, pro
 	action := values.Get("action")
 	switch kind {
 	case "categories":
-		if action == "retire" {
+		switch action {
+		case "retire":
 			err = s.projectMetadata.RetireCategory(r.Context(), actorID, authority, projectID, values.Get("id"))
-		} else {
+		case "rename":
+			err = s.projectMetadata.RenameCategory(r.Context(), actorID, authority, projectID, values.Get("id"), values.Get("name"))
+		default:
 			_, err = s.projectMetadata.CreateCategory(r.Context(), actorID, authority, projectID, values.Get("name"))
 		}
 	case "versions":
-		if action == "retire" {
+		switch action {
+		case "retire":
 			err = s.projectMetadata.RetireVersion(r.Context(), actorID, authority, projectID, values.Get("id"))
-		} else {
+		case "rename":
+			err = s.projectMetadata.RenameVersion(r.Context(), actorID, authority, projectID, values.Get("id"), values.Get("name"))
+		default:
 			_, err = s.projectMetadata.CreateVersion(r.Context(), actorID, authority, projectID, values.Get("name"), values.Get("released") == "true")
 		}
 	case "fields":

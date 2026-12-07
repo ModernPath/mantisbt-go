@@ -159,4 +159,21 @@ var workflowTmpl = template.Must(template.New("workflow-admin").Parse(`<!doctype
 <h1>Effective Workflow Policy</h1>
 <p data-provenance="{{.Effective.Provenance}}">Provenance: {{.Effective.Provenance}}</p>
 <p>Update threshold: {{.Effective.Policy.UpdateThreshold}}, Resolve threshold: {{.Effective.Policy.ResolveThreshold}}, Close threshold: {{.Effective.Policy.CloseThreshold}}</p>
+<h2>Transitions</h2>
+<ul>{{range $from, $tos := .Effective.Policy.Transitions}}<li data-transition-from="{{$from}}">{{$from}}:{{range $tos}} {{.}}{{end}}</li>{{end}}</ul>
+{{if .FormProof}}
+<form method="post" action="/workspace/admin/projects/{{.ProjectID}}/workflow">
+<input type="hidden" name="form_proof" value="{{.FormProof}}">
+<input type="hidden" name="action" value="update">
+<label>Update threshold <input name="update_threshold" type="number" value="{{.Effective.Policy.UpdateThreshold}}"></label>
+<label>Resolve threshold <input name="resolve_threshold" type="number" value="{{.Effective.Policy.ResolveThreshold}}"></label>
+<label>Close threshold <input name="close_threshold" type="number" value="{{.Effective.Policy.CloseThreshold}}"></label>
+<button type="submit">Save workflow</button>
+</form>
+<form method="post" action="/workspace/admin/projects/{{.ProjectID}}/workflow">
+<input type="hidden" name="form_proof" value="{{.FormProof}}">
+<input type="hidden" name="action" value="restore">
+<button type="submit">Restore defaults</button>
+</form>
+{{end}}
 </body></html>`))

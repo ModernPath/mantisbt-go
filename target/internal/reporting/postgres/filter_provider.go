@@ -155,16 +155,19 @@ func (r *QueueReader) ReadSummaryReport(ctx context.Context, req reporting.Reque
 			CASE
 				WHEN GROUPING(i.status) = 0 THEN 'status'
 				WHEN GROUPING(i.project_id) = 0 THEN 'project'
+				WHEN GROUPING(i.severity) = 0 THEN 'severity'
 				ELSE 'category'
 			END AS dimension,
 			CASE
 				WHEN GROUPING(i.status) = 0 THEN i.status
 				WHEN GROUPING(i.project_id) = 0 THEN i.project_id::text
+				WHEN GROUPING(i.severity) = 0 THEN i.severity::text
 				ELSE COALESCE(c.name, '')
 			END AS key,
 			CASE
 				WHEN GROUPING(i.status) = 0 THEN i.status
 				WHEN GROUPING(i.project_id) = 0 THEN i.project_name
+				WHEN GROUPING(i.severity) = 0 THEN i.severity::text
 				ELSE COALESCE(c.name, '')
 			END AS label,
 			count(*) FILTER (WHERE i.status NOT IN ('resolved','closed')),
@@ -172,7 +175,7 @@ func (r *QueueReader) ReadSummaryReport(ctx context.Context, req reporting.Reque
 			count(*) FILTER (WHERE i.status='closed'),
 			count(*)
 		%s
-		GROUP BY GROUPING SETS ((i.status), (i.project_id, i.project_name), (c.name))
+		GROUP BY GROUPING SETS ((i.status), (i.project_id, i.project_name), (c.name), (i.severity))
 		ORDER BY dimension, label, key`, cte, from), append(args, filter.Args...)...)
 	if err != nil {
 		return nil, err
