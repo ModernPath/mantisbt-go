@@ -12,8 +12,8 @@ import (
 
 var _ issues.IssueLifecycleWriter = (*IssueReader)(nil)
 
-// ChangeIssueLifecycle runs the Epic 943 status and Reopen paths under the shared
-// issue revision and write guards. Resolve and Close need separately verified checks.
+// ChangeIssueLifecycle applies the Epic 943 revision and write guards. Resolve
+// and Close also require verified fields and guarded dependency admission.
 func (r *IssueReader) ChangeIssueLifecycle(ctx context.Context, actor string, draft issues.IssueLifecycleDraft) (issues.IssueLifecycleWriteResult, error) {
 	if actor == "" || !issues.ValidID(draft.IssueID) {
 		return issues.IssueLifecycleWriteResult{}, issues.ErrIssueUnavailable
@@ -41,7 +41,14 @@ func (r *IssueReader) changeIssueLifecycle(ctx context.Context, actor string, dr
 		return result, err
 	}
 	defer rollbackNoteTransaction(tx)
-	state, err := r.lockIssueWrite(ctx, tx, actor, draft.IssueID, "")
+	fieldAction, needsFields := lifecycleFieldAction(draft.Request.Action)
+	var state issueWriteState
+	var children []lifecycleChild
+	if needsFields && r.lifecycleFields != nil {
+		state, children, err = r.lockLifecycleDependencyScope(ctx, tx, actor, draft.IssueID)
+	} else {
+		state, err = r.lockIssueWrite(ctx, tx, actor, draft.IssueID, "")
+	}
 	if err != nil {
 		return result, err
 	}
@@ -62,9 +69,29 @@ func (r *IssueReader) changeIssueLifecycle(ctx context.Context, actor string, dr
 	if state.role != nil {
 		current.ActorRole = *state.role
 	}
-	// The zero checks refuse Resolve and Close until their action-specific required
-	// field and dependency decisions can be verified under the shared guards.
-	decision, err := issues.DecideIssueTransition(lifecyclePolicy(policy), current, draft.Request, issues.LifecycleChecks{})
+	workflow := lifecyclePolicy(policy)
+	decision, err := issues.DecideIssueTransition(workflow, current, draft.Request, issues.LifecycleChecks{})
+	if needsFields && r.lifecycleFields != nil && errors.Is(err, issues.ErrLifecycleFields) {
+		// Reaching the fields check means classification, action authorization,
+		// resolution, and the explicit-handler guard have already passed.
+		if state.revision != draft.Revision {
+			return result, issues.ErrIssueLifecycleStale
+		}
+		fields, fieldErr := r.lifecycleFields.CheckLifecycleFields(ctx, tx, actor, state.projectID, state.issueID, fieldAction)
+		if fieldErr != nil {
+			return result, fieldErr
+		}
+		if fields != projects.LifecycleFieldsAllowed {
+			return result, issues.ErrLifecycleFields
+		}
+		dependencies, dependencyErr := checkLifecycleDependencies(ctx, tx, policies, state.issueID, children)
+		if dependencyErr != nil {
+			return result, dependencyErr
+		}
+		decision, err = issues.DecideIssueTransition(workflow, current, draft.Request, issues.LifecycleChecks{
+			RequiredFields: issues.LifecycleAllowed, Dependencies: dependencies,
+		})
+	}
 	if err != nil {
 		return result, err
 	}
@@ -79,6 +106,10 @@ func (r *IssueReader) changeIssueLifecycle(ctx context.Context, actor string, dr
 	kind := "issue_status_changed"
 	switch decision.Action {
 	case issues.ChangeStatus:
+	case issues.ResolveIssue:
+		kind = "issue_resolved"
+	case issues.CloseIssue:
+		kind = "issue_closed"
 	case issues.ReopenIssue:
 		kind = "issue_reopened"
 	default:
@@ -113,6 +144,17 @@ func (r *IssueReader) changeIssueLifecycle(ctx context.Context, actor string, dr
 		return issues.IssueLifecycleWriteResult{}, err
 	}
 	return result, nil
+}
+
+func lifecycleFieldAction(action issues.LifecycleAction) (projects.LifecycleFieldAction, bool) {
+	switch action {
+	case issues.ResolveIssue:
+		return projects.LifecycleFieldsResolve, true
+	case issues.CloseIssue:
+		return projects.LifecycleFieldsClose, true
+	default:
+		return "", false
+	}
 }
 
 func lifecyclePolicy(policy projects.IssueWritePolicy) issues.LifecyclePolicy {
