@@ -119,6 +119,9 @@ def test_issue_relationship_journey(page, base, password, dsn, schema):
     assignment.open_issue(page, base, SIBLING, SIBLING_TITLE)
     relationship_row(page, SOURCE_TITLE, "Parent of")
 
+    assignment.open_issue(page, base, SOURCE, SOURCE_TITLE)
+    expect(page.locator('[data-history-type="relationship_added"], [data-history-type="relationship_changed"]')).to_have_count(2)
+
     projects.psql(dsn, f"UPDATE {schema}.issues SET visibility='private' WHERE id='{SIBLING}';")
     assignment.open_issue(page, base, SOURCE, SOURCE_TITLE)
     section = page.locator("[data-issue-relationships]")
