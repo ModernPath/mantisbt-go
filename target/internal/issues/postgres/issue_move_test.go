@@ -109,11 +109,14 @@ func issueMoveSnapshot(t *testing.T, operator *pgxpool.Pool) string {
 		(SELECT jsonb_agg(to_jsonb(n) ORDER BY n.id) FROM issue_notes n),
 		(SELECT jsonb_agg(to_jsonb(a) ORDER BY a.id) FROM issue_attachments a),
 		(SELECT jsonb_agg(to_jsonb(m) ORDER BY m.issue_id,m.actor_id) FROM issue_monitors m),
+		(SELECT jsonb_agg(to_jsonb(r) ORDER BY r.id) FROM issue_relationships r),
+		(SELECT jsonb_agg(to_jsonb(a) ORDER BY a.id) FROM issue_relationship_activity a),
 		(SELECT jsonb_agg(to_jsonb(h) ORDER BY h.id) FROM issue_history h),
 		(SELECT jsonb_agg(to_jsonb(h) ORDER BY h.id) FROM issue_note_activity h),
 		(SELECT jsonb_agg(to_jsonb(c) ORDER BY c.id) FROM issue_changes c),
 		(SELECT jsonb_agg(to_jsonb(f) ORDER BY f.change_id,f.field_key) FROM issue_change_fields f),
-		(SELECT jsonb_agg(to_jsonb(e) ORDER BY e.id) FROM issue_move_events e)
+		(SELECT jsonb_agg(to_jsonb(e) ORDER BY e.id) FROM issue_move_events e),
+		(SELECT jsonb_agg(to_jsonb(e) ORDER BY e.id) FROM issue_lifecycle_events e)
 	)::text`).Scan(&state)
 	if err != nil {
 		t.Fatal(err)
@@ -121,11 +124,14 @@ func issueMoveSnapshot(t *testing.T, operator *pgxpool.Pool) string {
 	return state
 }
 
+// TestCase 836102df-3aa9-4099-9dc8-84e33c230fa6.
 func TestIssueMovePostgresCommitsMappingAndNoteAtomically(t *testing.T) {
 	operator, runtime, policy := prepareIssueMoveFixture(t)
 	reader := NewIssueReader(runtime, policy, nil)
 	text := " Move confirmation "
 	draft := issues.IssueMoveDraft{IssueID: attachmentIssue, DestinationID: moveTargetProject, Revision: 1, Note: &text}
+	attachmentExec(t, operator, `INSERT INTO issue_relationships(source_issue_id,target_issue_id,relationship_type)
+		VALUES ($1,$2,1)`, attachmentIssue, otherAttachmentIssue)
 	plain := NewIssueReader(runtime, projectpostgres.New(runtime), nil)
 	initial := issueMoveSnapshot(t, operator)
 	oldFile, err := reader.ReadAttachment(t.Context(), "former-source", attachmentIssue, noteAttachment)
@@ -167,17 +173,23 @@ func TestIssueMovePostgresCommitsMappingAndNoteAtomically(t *testing.T) {
 	attachmentExec(t, operator, `UPDATE issues SET status='new',legacy_status=NULL WHERE id=$1`, attachmentIssue)
 
 	attachmentExec(t, operator, `CREATE FUNCTION refuse_fixture_move() RETURNS trigger LANGUAGE plpgsql
-		AS $$ BEGIN RAISE EXCEPTION 'fixture late move event failure'; END; $$;
-		CREATE TRIGGER refuse_fixture_move BEFORE INSERT ON issue_move_events FOR EACH ROW EXECUTE FUNCTION refuse_fixture_move()`)
-	prior := issueMoveSnapshot(t, operator)
-	receipt, err := reader.MoveIssue(t.Context(), "maintainer", draft)
+		AS $$ BEGIN RAISE EXCEPTION 'fixture late move failure %', TG_TABLE_NAME; END; $$`)
 	var pgErr *pgconn.PgError
-	if receipt != (issues.IssueMoveResult{}) || !errors.As(err, &pgErr) || pgErr.Message != "fixture late move event failure" ||
-		issueMoveSnapshot(t, operator) != prior {
-		t.Fatalf("late event failure did not roll back move: %+v, %v", receipt, err)
+	for _, relation := range []string{"issue_note_activity", "issue_change_fields", "issue_move_events"} {
+		t.Run(relation, func(t *testing.T) {
+			attachmentExec(t, operator, "CREATE TRIGGER refuse_fixture_move BEFORE INSERT ON "+relation+
+				" FOR EACH ROW EXECUTE FUNCTION refuse_fixture_move()")
+			defer attachmentExec(t, operator, "DROP TRIGGER refuse_fixture_move ON "+relation)
+			prior := issueMoveSnapshot(t, operator)
+			receipt, err := reader.MoveIssue(t.Context(), "maintainer", draft)
+			var fault *pgconn.PgError
+			if receipt != (issues.IssueMoveResult{}) || !errors.As(err, &fault) || fault.Message != "fixture late move failure "+relation ||
+				issueMoveSnapshot(t, operator) != prior {
+				t.Fatalf("late failure on %s did not roll back move: %+v, %v", relation, receipt, err)
+			}
+		})
 	}
-	attachmentExec(t, operator, `DROP TRIGGER refuse_fixture_move ON issue_move_events`)
-	receipt, err = reader.MoveIssue(t.Context(), "maintainer", draft)
+	receipt, err := reader.MoveIssue(t.Context(), "maintainer", draft)
 	if err != nil || receipt != (issues.IssueMoveResult{IssueID: attachmentIssue, ProjectID: moveTargetProject, Revision: 2}) {
 		t.Fatalf("successful move = %+v, %v", receipt, err)
 	}
@@ -189,6 +201,10 @@ func TestIssueMovePostgresCommitsMappingAndNoteAtomically(t *testing.T) {
 		AND EXISTS (SELECT 1 FROM issue_monitors WHERE issue_id=i.id AND actor_id='former-source')
 		AND EXISTS (SELECT 1 FROM issue_notes WHERE issue_id=i.id AND id=$4 AND note='A public note' AND visibility='private')
 		AND EXISTS (SELECT 1 FROM issue_attachments WHERE issue_id=i.id AND note_id=$4 AND id=$5 AND bytes=decode('0003ff','hex'))
+		AND EXISTS (SELECT 1 FROM issue_relationships
+			WHERE source_issue_id=i.id AND target_issue_id=$7 AND relationship_type=1 AND version=1)
+		AND (SELECT count(*) FROM issue_move_events WHERE issue_id=i.id)=1
+		AND NOT EXISTS (SELECT 1 FROM issue_lifecycle_events WHERE issue_id=i.id)
 		AND EXISTS (
 			SELECT 1 FROM issue_move_events e JOIN issue_notes n ON n.id=e.note_id
 			JOIN issue_change_fields f ON f.change_id=e.change_id AND f.field_key='project'
@@ -197,7 +213,7 @@ func TestIssueMovePostgresCommitsMappingAndNoteAtomically(t *testing.T) {
 				AND n.note='Move confirmation' AND n.author_id=e.actor_id AND n.created_at=e.occurred_at
 				AND f.previous_value=to_jsonb(e.source_project_id) AND f.edited_value=to_jsonb(e.destination_project_id)
 		) FROM issues i WHERE i.id=$1`, attachmentIssue, moveTargetProject, moveTargetCategory, attachmentNote,
-		noteAttachment, attachmentProject).Scan(&properlyMoved)
+		noteAttachment, attachmentProject, otherAttachmentIssue).Scan(&properlyMoved)
 	if err != nil || !properlyMoved {
 		t.Fatalf("move readback did not preserve ownership mappings and related state: %v", err)
 	}
@@ -260,6 +276,7 @@ func (p concurrentMovePolicies) CheckLifecycleFields(ctx context.Context, tx pro
 	return projects.LifecycleFieldsAllowed, nil
 }
 
+// TestCase 836102df-3aa9-4099-9dc8-84e33c230fa6.
 func TestIssueMovePostgresSerializesChildOwnershipAgainstResolve(t *testing.T) {
 	for _, tc := range []struct {
 		name, parent, child  string
