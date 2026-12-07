@@ -88,7 +88,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		s.report(w, r)
 	case projectsPath:
-		s.projectChooser(w, r, false, "")
+		s.projectChooser(w, r, "", "")
 	case workspacePath:
 		if r.Method != http.MethodGet {
 			methodNotAllowed(w, "GET")
@@ -96,8 +96,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		s.workspace(w, r)
 	default:
-		if projectID, found := routeID(path, projectsPath, "select", false); found {
-			s.projectChooser(w, r, true, projectID)
+		if projectID, found := routeID(path, projectsPath, selectProject, false); found {
+			s.projectChooser(w, r, selectProject, projectID)
+			return
+		}
+		if projectID, found := routeID(path, projectsPath, selectProjectFilterScope, false); found {
+			s.projectChooser(w, r, selectProjectFilterScope, projectID)
 			return
 		}
 		if projectID, found := routeID(path, reportOptionsPath, "report-options", true); found {

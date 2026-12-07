@@ -11,7 +11,11 @@ import (
 	"mantisbtmodern.local/pilot/internal/reporting"
 )
 
-const projectsPath = "/workspace/projects"
+const (
+	projectsPath             = "/workspace/projects"
+	selectProject            = "select"
+	selectProjectFilterScope = "select-filter-scope"
+)
 
 // Hide a page before history caches it, and reload a restored copy before revealing it.
 const protectedHistory = `<script>
@@ -45,7 +49,7 @@ func routeID(path, prefix, action string, emptySegment bool) (string, bool) {
 }
 
 // UR-267-0: authorize actor and selection before displaying or redirecting.
-func (s *Server) projectChooser(w http.ResponseWriter, r *http.Request, selecting bool, projectID string) {
+func (s *Server) projectChooser(w http.ResponseWriter, r *http.Request, action, projectID string) {
 	if r.Method != http.MethodGet {
 		methodNotAllowed(w, "GET")
 		return
@@ -55,11 +59,14 @@ func (s *Server) projectChooser(w http.ResponseWriter, r *http.Request, selectin
 		http.Error(w, "Session required.", http.StatusUnauthorized)
 		return
 	}
-	selection, ok := s.chooserContext(w, r, actor)
-	if !ok {
-		return
+	var selection reporting.Request
+	if action != selectProject {
+		selection, ok = s.chooserContext(w, r, actor)
+		if !ok {
+			return
+		}
 	}
-	if selecting {
+	if action != "" {
 		if !id.IsCanonical(projectID) || s.projects == nil {
 			projectUnavailable(w)
 			return
@@ -91,11 +98,13 @@ func (s *Server) projectChooser(w http.ResponseWriter, r *http.Request, selectin
 		Return  string
 		Choices []choice
 	}{}
+	selectionAction := selectProject
 	if selection.View != "" {
 		view.Return = queueURL(selection, 0, "")
+		selectionAction = selectProjectFilterScope
 	}
 	for _, project := range allowed {
-		path := projectsPath + "/" + project.ID + "/select"
+		path := projectsPath + "/" + project.ID + "/" + selectionAction
 		view.Choices = append(view.Choices, choice{Href: filterURL(path, selection), Name: project.Name})
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")

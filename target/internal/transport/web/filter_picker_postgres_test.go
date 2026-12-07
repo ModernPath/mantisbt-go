@@ -8,6 +8,19 @@ import (
 	"testing"
 )
 
+// UR-267-0 ordinary selection always redirects to the project-only workspace.
+func TestOrdinaryProjectSelectionDiscardsFilterContext(t *testing.T) {
+	db := openFilterDB(t)
+	seedCoreSearch(t, db)
+	active := db.search(t, db.session, "Quartz", "")
+	path := projectsPath + "/" + pilotProject + "/select" + strings.TrimPrefix(active, workspacePath)
+	selected := visit(db.server, http.MethodGet, path, "", db.session, nil)
+	expectResponse(t, selected, http.StatusSeeOther, workspacePath+"?project="+pilotProject)
+	if len(selected.Result().Cookies()) != 0 {
+		t.Fatalf("ordinary selection set cookies: %v", selected.Header().Values("Set-Cookie"))
+	}
+}
+
 // SR-129-0 keyed navigation preserves the authorized scope through the
 // project picker. Moving to a different project cannot reuse that scoped key.
 func TestCompatibilityProjectPickerRetainsAuthorizedContext(t *testing.T) {
@@ -33,12 +46,11 @@ func TestCompatibilityProjectPickerRetainsAuthorizedContext(t *testing.T) {
 	}
 	controls := []struct{ scope, location string }{{pilotProject, active}, {publicProject, workspacePath + "?project=" + publicProject}}
 	for _, control := range controls {
-		path := projectsPath + "/" + control.scope + "/select"
-		link := regexp.MustCompile(`href="(` + regexp.QuoteMeta(path) + `[^"]*)"`).FindStringSubmatch(picker.Body.String())
-		if len(link) != 2 {
-			t.Fatalf("picker omitted authorized selection %s", control.scope)
+		path := projectsPath + "/" + control.scope + "/select-filter-scope" + strings.TrimPrefix(active, workspacePath)
+		if !strings.Contains(picker.Body.String(), `href="`+html.EscapeString(path)+`"`) {
+			t.Fatalf("picker omitted the scoped selection link for project %s", control.scope)
 		}
-		response := visit(db.server, http.MethodGet, html.UnescapeString(link[1]), "", db.session, nil)
+		response := visit(db.server, http.MethodGet, path, "", db.session, nil)
 		expectResponse(t, response, http.StatusSeeOther, control.location)
 	}
 	session, ok, err := db.server.sessions.Begin("reporter", testPassword, "")

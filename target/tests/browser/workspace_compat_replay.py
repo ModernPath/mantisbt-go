@@ -138,7 +138,7 @@ def advanced(page, _context, base, dsn, schema, altered):
 
     page.get_by_role("link", name="Choose project", exact=True).click()
     choice = page.get_by_role("link", name="Private Intake")
-    selection = base + f"/workspace/projects/{OTHER}/select?" + urlencode({"project": PRIMARY, "view": "working"})
+    selection = base + f"/workspace/projects/{OTHER}/select-filter-scope?" + urlencode({"project": PRIMARY, "view": "working"})
     equal("advanced picker preserves prior working scope", urljoin(base, choice.get_attribute("href")), selection)
     with page.expect_response(selection) as changed:
         choice.click()
