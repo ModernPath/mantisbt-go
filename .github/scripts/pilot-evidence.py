@@ -21,7 +21,7 @@ exec "$PILOT_EVIDENCE_GO" "$@"
 """
 PYTHON_WRAPPER = """#!/usr/bin/env bash
 set -euo pipefail
-if [[ $# -gt 0 && ( "$1" == tests/browser/* || "$1" == tests/parity/attachment_download.py ) ]]; then
+if [[ $# -gt 0 && ( "$1" == tests/browser/* || "$1" == tests/parity/attachment_download.py || "$1" == tests/parity/attachment_upload.py ) ]]; then
     result=0
     "$PILOT_EVIDENCE_PYTHON" "$@" || result=$?
     "$PILOT_EVIDENCE_PYTHON" "$PILOT_EVIDENCE_RUN/receipt.py" "$result" "$@"
@@ -74,6 +74,8 @@ def read_results(scratch):
     for required in (
         ["tests/parity/attachment_download.py"],
         ["tests/parity/attachment_download.py", "--break-expectation", "private-note-visibility"],
+        ["tests/parity/attachment_upload.py"],
+        ["tests/parity/attachment_upload.py", "--break-expectation", "atomic-batch-refusal"],
         ["tests/browser/attachment_journey.py", "inspector-download"],
     ):
         if sum(command["argv"] == required for command in browser) != 1:
