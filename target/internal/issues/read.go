@@ -55,6 +55,7 @@ type Details struct {
 	Notes                 []Note              `json:"-"`
 	CanCreateNote         bool                `json:"-"`
 	CanCreatePrivateNote  bool                `json:"-"`
+	Edit                  *IssueEditControls  `json:"-"`
 }
 
 type ProfileReader interface {

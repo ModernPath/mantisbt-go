@@ -15,3 +15,14 @@ func (s *Service) Profile(actorID string) (Profile, bool) {
 	}
 	return Profile{Username: account.Username, DisplayName: account.DisplayName}, true
 }
+
+// EnabledProfiles returns the immutable pilot Identity roster for scoped selectors.
+func (s *Service) EnabledProfiles() map[string]Profile {
+	profiles := make(map[string]Profile, len(s.accounts))
+	for id, account := range s.accounts {
+		if account.Enabled {
+			profiles[id] = Profile{Username: account.Username, DisplayName: account.DisplayName}
+		}
+	}
+	return profiles
+}

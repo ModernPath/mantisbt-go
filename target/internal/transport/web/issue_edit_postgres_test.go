@@ -1,0 +1,81 @@
+package web
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"github.com/jackc/pgx/v5/pgconn"
+	"mantisbtmodern.local/pilot/internal/app"
+	"mantisbtmodern.local/pilot/internal/issues"
+	issuepostgres "mantisbtmodern.local/pilot/internal/issues/postgres"
+	projectpostgres "mantisbtmodern.local/pilot/internal/projects/postgres"
+)
+
+func TestIssueEditPostgresProtectedHistoryAndAssignment(t *testing.T) {
+	db, issue := noteFixture(t)
+	db.exec(t, "GRANT UPDATE (summary,description,steps,additional_information,priority,assignee_id,status,legacy_status,write_revision) ON issues TO "+db.role)
+	db.exec(t, "GRANT EXECUTE ON FUNCTION append_issue_change(uuid,bigint,text,timestamptz,jsonb,jsonb) TO "+db.role)
+	db.exec(t, `INSERT INTO project_members (project_id,actor_id,role_level) VALUES ($1,$2,55)`, pilotProject, secondActor)
+	db.exec(t, `UPDATE project_members SET role_level=55 WHERE project_id=$1 AND actor_id=$2`, pilotProject, firstActor)
+	db.exec(t, `INSERT INTO project_issue_write_policies (project_id,update_threshold,assign_threshold) VALUES ($1,70,55)`, pilotProject)
+	db.exec(t, `UPDATE issues SET legacy_status=10 WHERE id=$1`, issue)
+	reader := issuepostgres.NewIssueReader(db.pool, projectpostgres.New(db.pool), app.IssueProfiles{Identity: db.server.sessions})
+	ctx := context.Background()
+	why := "Revised issue detail"
+	summary := "Revised summary"
+	assignee := secondActor
+	if _, err := reader.EditIssue(ctx, firstActor, issues.IssueEditDraft{IssueID: issue, Revision: 1, Summary: &summary, Assignee: &assignee}); !errors.Is(err, issues.ErrIssueEditForbidden) {
+		t.Fatalf("combined edit with assignment-only authority = %v", err)
+	}
+	result, err := reader.EditIssue(ctx, firstActor, issues.IssueEditDraft{IssueID: issue, Revision: 1, Assignee: &assignee})
+	if err != nil || result.Revision != 2 {
+		t.Fatalf("independent assignment = %+v, %v", result, err)
+	}
+	var status, handler string
+	var legacyStatus int
+	if err := db.admin.QueryRow(ctx, `SELECT status,legacy_status,assignee_id FROM issues WHERE id=$1`, issue).Scan(&status, &legacyStatus, &handler); err != nil || status != "in-progress" || legacyStatus != 50 || handler != secondActor {
+		t.Fatalf("assignment storage = %q %d %q %v", status, legacyStatus, handler, err)
+	}
+	db.exec(t, `UPDATE project_members SET role_level=70 WHERE project_id=$1 AND actor_id=$2`, pilotProject, firstActor)
+	if _, err := reader.EditIssue(ctx, firstActor, issues.IssueEditDraft{IssueID: issue, Revision: 1, Summary: &summary}); !errors.Is(err, issues.ErrIssueEditStale) {
+		t.Fatalf("stale workspace edit = %v", err)
+	}
+	result, err = reader.EditIssue(ctx, firstActor, issues.IssueEditDraft{IssueID: issue, Revision: 2, Summary: &summary, Description: &why})
+	if err != nil || result.Revision != 3 {
+		t.Fatalf("issue edit = %+v, %v", result, err)
+	}
+	var preceding, edited, provenance string
+	var earlierActor *string
+	err = db.admin.QueryRow(ctx, `SELECT earlier.body, latest.body, earlier.provenance, earlier.actor_id
+		FROM issue_field_revisions earlier JOIN issue_field_revisions latest USING(issue_id,field_key)
+		WHERE earlier.issue_id=$1 AND earlier.field_key='description' AND earlier.version=1 AND latest.version=2`, issue).Scan(&preceding, &edited, &provenance, &earlierActor)
+	if err != nil || preceding != "Fixture description" || edited != why || provenance != "earliest_available" || earlierActor != nil {
+		t.Fatalf("protected history = %q %q %q %v %v", preceding, edited, provenance, earlierActor, err)
+	}
+	_, err = db.pool.Exec(ctx, `SELECT body FROM issue_field_revisions`)
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.Code != "42501" {
+		t.Fatalf("runtime direct protected history query = %v", err)
+	}
+
+	db.exec(t, `CREATE FUNCTION refuse_issue_edit_activity() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN RAISE EXCEPTION 'fixture issue activity fault'; END; $$;
+		CREATE TRIGGER refuse_issue_edit_activity BEFORE INSERT ON issue_history
+		FOR EACH ROW EXECUTE FUNCTION refuse_issue_edit_activity()`)
+	bad := "should roll back"
+	_, err = reader.EditIssue(ctx, firstActor, issues.IssueEditDraft{IssueID: issue, Revision: 3, Description: &bad})
+	if err == nil {
+		t.Fatal("issue edit succeeded through injected history fault")
+	}
+	var revision int64
+	var previousDescription string
+	var storedRevisions, activity int
+	err = db.admin.QueryRow(ctx, `SELECT write_revision,description,
+		(SELECT count(*) FROM issue_field_revisions WHERE issue_id=i.id),
+		(SELECT count(*) FROM issue_history WHERE issue_id=i.id) FROM issues i WHERE id=$1`, issue).
+		Scan(&revision, &previousDescription, &storedRevisions, &activity)
+	if err != nil || revision != 3 || previousDescription != why || storedRevisions != 2 || activity != 2 {
+		t.Fatalf("fault left partial state = %d %q %d %d %v", revision, previousDescription, storedRevisions, activity, err)
+	}
+}

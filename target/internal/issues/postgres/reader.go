@@ -108,16 +108,18 @@ func (r *IssueReader) ReadDetails(ctx context.Context, tx pgx.Tx, actor, project
 	}
 	var detail issues.Details
 	var categoryID, reporterID string
+	var state issueWriteState
 	var noteScope noteIssueScope
 	args = append(args, issueID)
 	err = tx.QueryRow(ctx, cte+`
 		SELECT i.id::text, i.project_id::text, i.project_name, i.category_id::text, i.reporter_id, i.summary,
 			i.description, i.steps, i.additional_information, i.status, i.resolution, i.visibility,
-			i.read_role, `+selectNoteWritePolicy+`
+			i.read_role, i.write_revision, i.priority, i.assignee_id, i.legacy_status, `+selectNoteWritePolicy+`
 		FROM authorized_issues i LEFT JOIN issue_note_policies policy ON policy.project_id=i.project_id
 		WHERE i.id=$4::uuid`, args...).Scan(&detail.ID, &detail.Project.ID, &detail.Project.Name, &categoryID,
 		&reporterID, &detail.Summary, &detail.Description, &detail.StepsToReproduce, &detail.AdditionalInformation,
 		&detail.Status, &detail.Resolution, &detail.Visibility, &noteScope.role,
+		&state.revision, &state.priority, &state.assignee, &state.numericStatus,
 		&noteScope.addThreshold, &noteScope.privateThreshold, &noteScope.readonlyOverride)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return issues.Details{}, issues.ErrIssueUnavailable
@@ -138,6 +140,11 @@ func (r *IssueReader) ReadDetails(ctx context.Context, tx pgx.Tx, actor, project
 	noteScope.status = detail.Status
 	detail.CanCreateNote = noteScope.authorize("public") == nil
 	detail.CanCreatePrivateNote = noteScope.authorize("private") == nil
+	state.role, state.projectID, state.status = noteScope.role, detail.Project.ID, detail.Status
+	detail.Edit, err = r.issueEditControls(ctx, tx, state)
+	if err != nil {
+		return issues.Details{}, err
+	}
 	detail.Notes, err = r.readVisibleNotes(ctx, tx, cte, args, actor)
 	if err != nil {
 		return issues.Details{}, err

@@ -80,6 +80,7 @@ func openReportingDBWithMigrationSetup(t *testing.T, beforeMigration func(*repor
 	db.exec(t, "GRANT SELECT ON ALL TABLES IN SCHEMA "+db.schema+" TO "+db.role)
 	db.exec(t, "REVOKE SELECT ON issue_note_revisions FROM "+db.role)
 	db.exec(t, "REVOKE SELECT ON issue_attachment_source_aliases FROM "+db.role)
+	db.exec(t, "REVOKE SELECT ON issue_changes, issue_change_fields, issue_field_revisions FROM "+db.role)
 	db.exec(t, "GRANT INSERT ON issues, issue_history, issue_submission_receipts TO "+db.role)
 	db.exec(t, "GRANT USAGE ON ALL SEQUENCES IN SCHEMA "+db.schema+" TO "+db.role)
 	cfg.ConnConfig.RuntimeParams["search_path"] = db.schema

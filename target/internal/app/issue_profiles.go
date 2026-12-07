@@ -1,6 +1,9 @@
 package app
 
-import "mantisbtmodern.local/pilot/internal/identity"
+import (
+	"mantisbtmodern.local/pilot/internal/identity"
+	"mantisbtmodern.local/pilot/internal/issues"
+)
 
 type IssueProfiles struct {
 	Identity *identity.Service
@@ -23,4 +26,17 @@ func PilotActorSortLabels(accounts []identity.Account, showRealName bool) map[st
 		labels[account.ID] = label
 	}
 	return labels
+}
+
+func (p IssueProfiles) EnabledIssueHandlers() []issues.IssueHandler {
+	profiles := p.Identity.EnabledProfiles()
+	handlers := make([]issues.IssueHandler, 0, len(profiles))
+	for id, profile := range profiles {
+		label := profile.DisplayName
+		if label == "" {
+			label = profile.Username
+		}
+		handlers = append(handlers, issues.IssueHandler{ID: id, Name: label})
+	}
+	return handlers
 }

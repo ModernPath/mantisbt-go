@@ -58,6 +58,16 @@ and `INSERT (actor_id, scope, filter)` plus `UPDATE (filter)` on
 object ownership, table `TRIGGER`, and migration-ledger write privileges with
 the migration side. The runtime login needs no role memberships.
 
+For issue editing, grant the runtime `SELECT` on `project_issue_write_policies`,
+column-level `UPDATE` on `issues(summary, description, steps,
+additional_information, priority, assignee_id, status, legacy_status,
+write_revision, updated_at)`, and `EXECUTE` on
+`append_issue_change(uuid,bigint,text,timestamptz,jsonb,jsonb)` in the application
+schema. Keep direct access to `issue_changes`, `issue_change_fields` and
+`issue_field_revisions` with the provisioning role. When granting `SELECT` to
+all application tables for a disposable fixture, explicitly revoke it for
+these protected tables.
+
 Set `MANTIS_PILOT_DATABASE_URL` to the runtime connection and launch the same
 binary with the HTTPS arguments shown above. The application checks the
 schema, packaged ledger and runtime privileges before binding HTTPS. Open
