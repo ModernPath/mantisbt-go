@@ -7,6 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"mantisbtmodern.local/pilot/internal/formatting"
 	"mantisbtmodern.local/pilot/internal/issues"
 	"mantisbtmodern.local/pilot/internal/projects"
 	"mantisbtmodern.local/pilot/internal/reporting"
@@ -15,9 +16,12 @@ import (
 // QueueAccess delegates every visibility and project decision to the common
 // Issues and Projects readers on the current snapshot.
 type QueueAccess struct {
-	Project func(context.Context, pgx.Tx, string, string) (projects.Project, error)
-	List    func(context.Context, pgx.Tx, string, string) (string, []any, error)
-	Details func(context.Context, pgx.Tx, string, string, string) (issues.Details, error)
+	Project              func(context.Context, pgx.Tx, string, string) (projects.Project, error)
+	List                 func(context.Context, pgx.Tx, string, string) (string, []any, error)
+	Details              func(context.Context, pgx.Tx, string, string, string) (issues.Details, error)
+	ImportedConversation func(context.Context, pgx.Tx, string, string) (issues.ImportedConversation, error)
+	Relationships        func(context.Context, pgx.Tx, string, string) (issues.RelationshipPanel, error)
+	TextFormatting       func(context.Context, pgx.Tx, string, string, ...string) (formatting.Context, error)
 }
 
 // QueueFilter is a repository-internal query extension from the typed filter
@@ -152,6 +156,33 @@ func (r *QueueReader) ReadQueue(ctx context.Context, req reporting.Request) (que
 		}
 		if err == nil {
 			queue.Details = &details
+			if r.access.ImportedConversation != nil {
+				conversation, err := r.access.ImportedConversation(ctx, tx, req.Actor, details.ID)
+				if err != nil {
+					return queue, err
+				}
+				queue.Conversation = &conversation
+			}
+			if r.access.Relationships != nil {
+				relationships, err := r.access.Relationships(ctx, tx, req.Actor, details.ID)
+				if err != nil {
+					return queue, err
+				}
+				queue.Relationships = &relationships
+			}
+			if r.access.TextFormatting != nil {
+				texts := []string{details.Description, details.StepsToReproduce, details.AdditionalInformation}
+				if queue.Conversation != nil {
+					for _, note := range queue.Conversation.Notes {
+						texts = append(texts, note.Body)
+					}
+				}
+				profile, err := r.access.TextFormatting(ctx, tx, req.Actor, details.Project.ID, texts...)
+				if err != nil {
+					return queue, err
+				}
+				queue.Formatting = &profile
+			}
 		}
 	}
 	return queue, tx.Commit(ctx)

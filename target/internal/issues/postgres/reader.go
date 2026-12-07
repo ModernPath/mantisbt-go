@@ -12,13 +12,23 @@ import (
 )
 
 type IssueReader struct {
-	pool     *pgxpool.Pool
-	projects projects.IssueReadPolicies
-	profiles issues.ProfileReader
+	pool       *pgxpool.Pool
+	projects   projects.IssueReadPolicies
+	profiles   issues.ProfileReader
+	historical HistoricalActors
+}
+
+type HistoricalActors interface {
+	Labels(context.Context, pgx.Tx, []string) (map[string]string, error)
 }
 
 func NewIssueReader(pool *pgxpool.Pool, policies projects.IssueReadPolicies, profiles issues.ProfileReader) *IssueReader {
 	return &IssueReader{pool: pool, projects: policies, profiles: profiles}
+}
+
+// SetHistoricalActors wires the Identity display projection when the service starts.
+func (r *IssueReader) SetHistoricalActors(actors HistoricalActors) {
+	r.historical = actors
 }
 
 type readAccessRow struct {
@@ -127,38 +137,71 @@ func (r *IssueReader) ReadDetails(ctx context.Context, tx pgx.Tx, actor, project
 	if err != nil || detail.Category == "" {
 		return issues.Details{}, issues.ErrIssueProjection
 	}
-	reporter, ok := r.profiles.Username(reporterID)
+	events, err := readHistory(ctx, tx, issueID)
+	if err != nil {
+		return issues.Details{}, err
+	}
+	labels, err := r.historicalLabels(ctx, tx, reporterID, events)
+	if err != nil {
+		return issues.Details{}, err
+	}
+	reporter, ok := r.displayName(labels, reporterID)
 	if !ok || reporter == "" {
 		return issues.Details{}, issues.ErrIssueProjection
 	}
 	detail.Reporter = reporter
-	detail.History, err = r.history(ctx, tx, issueID)
-	if err != nil {
-		return issues.Details{}, err
+	detail.History = make([]issues.HistoryEvent, 0, len(events))
+	for _, event := range events {
+		label, ok := r.displayName(labels, event.actorID)
+		if !ok || label == "" {
+			return issues.Details{}, issues.ErrIssueProjection
+		}
+		detail.History = append(detail.History, issues.HistoryEvent{Type: event.eventType, Actor: label})
 	}
 	return detail, nil
 }
 
-func (r *IssueReader) history(ctx context.Context, tx pgx.Tx, issueID string) ([]issues.HistoryEvent, error) {
+type storedEvent struct {
+	actorID   string
+	eventType string
+}
+
+func readHistory(ctx context.Context, tx pgx.Tx, issueID string) ([]storedEvent, error) {
 	rows, err := tx.Query(ctx, `SELECT actor_id, event_type FROM issue_history
 		WHERE issue_id=$1::uuid ORDER BY created_at, id`, issueID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	history := make([]issues.HistoryEvent, 0)
+	history := make([]storedEvent, 0)
 	for rows.Next() {
-		var event issues.HistoryEvent
-		var actorID string
-		if err := rows.Scan(&actorID, &event.Type); err != nil {
+		var event storedEvent
+		if err := rows.Scan(&event.actorID, &event.eventType); err != nil {
 			return nil, err
 		}
-		actor, ok := r.profiles.Username(actorID)
-		if !ok || actor == "" {
-			return nil, issues.ErrIssueProjection
-		}
-		event.Actor = actor
 		history = append(history, event)
 	}
 	return history, rows.Err()
+}
+
+func (r *IssueReader) historicalLabels(ctx context.Context, tx pgx.Tx, reporterID string, events []storedEvent) (map[string]string, error) {
+	if r.historical == nil {
+		return nil, nil
+	}
+	actors := []string{reporterID}
+	seen := map[string]bool{reporterID: true}
+	for _, event := range events {
+		if !seen[event.actorID] {
+			actors = append(actors, event.actorID)
+			seen[event.actorID] = true
+		}
+	}
+	return r.historical.Labels(ctx, tx, actors)
+}
+
+func (r *IssueReader) displayName(labels map[string]string, actorID string) (string, bool) {
+	if label, ok := labels[actorID]; ok {
+		return label, true
+	}
+	return r.profiles.Username(actorID)
 }

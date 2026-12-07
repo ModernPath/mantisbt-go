@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"mantisbtmodern.local/pilot/internal/formatting"
 	"mantisbtmodern.local/pilot/internal/issues"
 	"mantisbtmodern.local/pilot/internal/projects"
 )
@@ -74,6 +75,9 @@ type Queue struct {
 	Project       projects.Project
 	Rows          []Row
 	Details       *issues.Details
+	Conversation  *issues.ImportedConversation
+	Relationships *issues.RelationshipPanel `json:"-"`
+	Formatting    *formatting.Context       `json:"-"`
 	Settings      Settings
 	Compatibility *CompatibilityFilter
 	Counts        Counts

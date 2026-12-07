@@ -1,10 +1,45 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Workspace · MantisBT</title>{{if .Refresh}}<meta http-equiv="refresh" content="{{.Refresh}};url={{.CurrentURL}}">{{end}}<style>#issue-queue tr[data-recently-changed] { font-weight: 700 }</style></head>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Workspace · MantisBT</title>{{if .Refresh}}<meta http-equiv="refresh" content="{{.Refresh}};url={{.CurrentURL}}">{{end}}<style>#issue-queue tr[data-recently-changed] { font-weight: 700 }</style>{{if .Conversation}}<style>
+.imported-inspector {
+  max-width: 860px; box-sizing: border-box; margin: 24px auto; padding: clamp(18px, 4vw, 36px);
+  border: 1px solid #d6e0e5; border-radius: 16px; background: #f5f8fa;
+  color: #172936; font: 16px/1.5 system-ui, sans-serif; overflow-wrap: anywhere;
+}
+.imported-inspector h2 { margin: 0 0 18px; font-size: clamp(24px, 5vw, 32px); line-height: 1.15; }
+.imported-inspector > dl {
+  display: grid; grid-template-columns: max-content minmax(0, 1fr);
+  gap: 5px 16px; padding: 14px 16px; border: 1px solid #d6e0e5; border-radius: 10px; background: white;
+}
+.imported-inspector > dl dt { font-weight: 650; color: #3e5765; }
+.imported-inspector > dl dd { margin: 0; }
+.imported-inspector > h3 { margin-bottom: 4px; font-size: 15px; }
+#imported-conversation { border-top: 1px solid #cad7df; margin-top: 24px; padding-top: 16px; }
+#imported-conversation h3 { margin: 0; font-size: 23px; }
+#imported-conversation h4 { margin: 13px 0 8px; }
+#imported-conversation ul { padding: 0; list-style: none; }
+[data-imported-note-id] {
+  margin-bottom: 8px; padding: 13px 15px; border: 1px solid #d6e0e5; border-radius: 10px; background: white;
+}
+.imported-note-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
+.imported-note-visibility { padding: 1px 7px; border-radius: 5px; background: #e2eeed; color: #234b4a; font-size: 13px; }
+.imported-note-visibility[data-visibility="private"] { background: #f7e9d8; color: #69401a; }
+.imported-note-times { margin: 4px 0 10px; font-size: 13px; color: #3e5765; }
+#imported-conversation [aria-label="Note attachments"] { margin: 9px 0 0; }
+#imported-conversation a { color: #005e68; font-weight: 650; text-underline-offset: 3px; }
+#imported-conversation a:focus-visible { outline: 2px solid #005e68; outline-offset: 3px; }
+.imported-file-size { color: #3e5765; font-size: 13px; white-space: nowrap; }
+</style>{{end}}</head>
 <body><header><span id="current-account">{{.Account}}</span><form method="post" action="/workspace/sign-out"><button type="submit">Sign out</button></form></header>
 <main><h1>Workspace</h1>
 <nav aria-label="Project scope"><a href="{{.ProjectPickerURL}}">Choose project</a> <a href="/workspace">All Projects</a></nav>
-{{if .Project.ID}}<p id="current-project">{{.Project.Name}}</p>{{if .CanReport}}<a href="/workspace/issues/new?project={{.Project.ID}}">Report issue</a>{{end}}
-{{else}}<a href="/workspace/projects">Choose a project to report an issue</a>{{end}}
+{{with .NumericJumpToken}}<form id="numeric-jump-form" method="post" action="/workspace/issues/jump">
+<input type="hidden" name="form_token" value="{{.}}">
+<label for="numeric-jump-reference">Issue reference</label>
+<input id="numeric-jump-reference" name="reference" type="text" required>
+<button type="submit">Jump to issue</button>
+</form>{{end}}
+{{if .Project.ID}}<p id="current-project">{{.Project.Name}}</p>{{if .CanReport}}<a href="{{if .ReportEntry}}{{.ReportEntry}}{{else}}/workspace/issues/new?project={{.Project.ID}}{{end}}">Report issue</a>{{end}}
+{{else}}<a href="{{if .ReportEntry}}{{.ReportEntry}}{{else}}/workspace/projects{{end}}">Choose a project to report an issue</a>{{end}}
 {{if .Ordinary}}
 <form action="/workspace" method="get" aria-label="Filter issues">
 {{if .Project.ID}}<input type="hidden" name="project" value="{{.Project.ID}}">{{end}}
@@ -64,7 +99,7 @@
 <p id="queue-range">{{.First}}–{{.Last}} of {{.Total}}</p>
 <nav aria-label="Issue pages">{{if .PreviousURL}}<a rel="prev" href="{{.PreviousURL}}">Previous</a>{{end}} {{if .NextURL}}<a rel="next" href="{{.NextURL}}">Next</a>{{end}}</nav>
 </section>
-<aside id="issue-inspector" aria-label="Issue details">
+<aside id="issue-inspector" aria-label="Issue details"{{if .Conversation}} class="imported-inspector"{{end}}>
 {{if .Details}}
 <h2>{{.Details.Summary}}</h2>
 <dl>
@@ -73,15 +108,84 @@
 <dt>Status</dt><dd data-issue-status="{{.Details.Status}}">{{.Details.Status}}</dd><dt>Resolution</dt><dd data-issue-resolution="{{.Details.Resolution}}">{{.Details.Resolution}}</dd>
 <dt>Visibility</dt><dd data-issue-visibility="{{.Details.Visibility}}">{{.Details.Visibility}}</dd>
 </dl>
-<h3>Description</h3><div style="white-space:pre-wrap">{{.Details.Description}}</div>
-<h3>Steps to reproduce</h3><div style="white-space:pre-wrap">{{.Details.StepsToReproduce}}</div>
-<h3>Additional information</h3><div style="white-space:pre-wrap">{{.Details.AdditionalInformation}}</div>
+<h3>Description</h3><div data-issue-description{{if or (not .Formatting) (not .Formatting.Markdown)}} style="white-space:pre-wrap"{{end}}>{{if .Formatting}}{{renderRehearsalText .Details.Description .Formatting}}{{else}}{{.Details.Description}}{{end}}</div>
+<h3>Steps to reproduce</h3><div data-issue-steps{{if or (not .Formatting) (not .Formatting.Markdown)}} style="white-space:pre-wrap"{{end}}>{{if .Formatting}}{{renderRehearsalText .Details.StepsToReproduce .Formatting}}{{else}}{{.Details.StepsToReproduce}}{{end}}</div>
+<h3>Additional information</h3><div data-issue-additional{{if or (not .Formatting) (not .Formatting.Markdown)}} style="white-space:pre-wrap"{{end}}>{{if .Formatting}}{{renderRehearsalText .Details.AdditionalInformation .Formatting}}{{else}}{{.Details.AdditionalInformation}}{{end}}</div>
 {{if .Details.History}}<h3>History</h3><ul data-issue-history>{{range .Details.History}}<li data-history-type="{{.Type}}">{{.Type}} · {{.Actor}}</li>{{end}}</ul>{{end}}
-<nav aria-label="Adjacent issues">{{if .PreviousIssue}}<a href="{{.PreviousIssue}}">Previous issue</a>{{end}} {{if .NextIssue}}<a href="{{.NextIssue}}">Next issue</a>{{end}}</nav>
+{{with .TriageReview}}<form id="triage-review-form" action="{{.Action}}" method="post">
+<input type="hidden" name="request_key" value="{{.Key}}">
+<input type="hidden" name="form_token" value="{{.Token}}">
+<button type="submit">Review with AI</button>
+</form>{{end}}
+{{with .Relationships}}<section id="issue-relationships" aria-labelledby="issue-relationships-heading">
+<h3 id="issue-relationships-heading">Relationships</h3>
+{{if .Action}}<form id="issue-relationship-form" action="{{.Action}}" method="post">
+<input type="hidden" name="form_token" value="{{.FormToken}}">
+<label for="relationship-target">Target issue ID</label>
+<input id="relationship-target" name="target_issue_id" required>
+<label for="relationship-type">Relationship type</label>
+<select id="relationship-type" name="relationship_type">
+<option value="0">Duplicate of</option>
+<option value="1" selected>Related to</option>
+<option value="2">Parent of</option>
+<option value="3">Child of</option>
+<option value="4">Has duplicate</option>
+</select>
+<button type="submit">Save relationship</button>
+</form>{{end}}
+{{if .Links}}<ul>{{range .Links}}<li data-issue-relationship-id="{{.ID}}">
+<span data-relationship-kind>{{.Label}}</span>
+<a data-related-issue-link href="{{.PeerURL}}">{{.PeerSummary}}</a>
+{{if .RemoveURL}}<a data-relationship-remove-link href="{{.RemoveURL}}">Remove relationship</a>{{end}}
+</li>{{end}}</ul>{{else}}<p>No visible relationships.</p>{{end}}
+{{if .History}}<section id="issue-relationship-history" aria-labelledby="issue-relationship-history-heading">
+<h4 id="issue-relationship-history-heading">Relationship history</h4>
+<ul>{{range .History}}<li data-relationship-history-action="{{.Action}}" data-relationship-history-id="{{.ID}}">
+<span>{{.Change}}</span> · <a data-relationship-history-peer href="{{.PeerURL}}">{{.PeerSummary}}</a>
+{{if .Actor}} · <span data-relationship-history-actor>{{.Actor}}</span>{{end}} · <time datetime="{{.TimeISO}}">{{.Time}}</time>
+</li>{{end}}</ul>
+</section>{{end}}
+</section>{{end}}
+{{if .AttachmentUploadURL}}<a data-issue-attachment-upload-link href="{{.AttachmentUploadURL}}">Add attachments</a>
+{{end}}{{if .Conversation}}{{template "imported-conversation" .Conversation}}{{end}}{{with .NoteCreate}}<form id="note-create-form" action="{{.Action}}" method="post" aria-labelledby="note-create-heading">
+<h3 id="note-create-heading">Add note</h3>
+<input type="hidden" name="form_token" value="{{.Token}}">
+<input type="hidden" name="submission_key" value="{{.SubmissionKey}}">
+<label for="note-create-body">Note</label>
+<textarea id="note-create-body" name="body" rows="4" required></textarea>
+<label for="note-create-visibility">Visibility</label>
+<select id="note-create-visibility" name="visibility"><option value="public" selected>Public</option><option value="private">Private</option></select>
+<button type="submit">Add note</button>
+</form>
+{{end}}<nav aria-label="Adjacent issues">{{if .PreviousIssue}}<a href="{{.PreviousIssue}}">Previous issue</a>{{end}} {{if .NextIssue}}<a href="{{.NextIssue}}">Next issue</a>{{end}}</nav>
 {{else if .IssueRequested}}<p>Issue unavailable.</p>{{else}}<p>Select an issue.</p>{{end}}
 </aside></main>
 
-{{define "compatibility-status"}}
+{{define "imported-conversation"}}<section id="imported-conversation" aria-labelledby="imported-conversation-heading">
+<h3 id="imported-conversation-heading">Conversation</h3>
+<h4>Notes</h4>
+{{if .Notes}}<ul aria-label="Notes">{{range .Notes}}<li data-imported-note-id="{{.ID}}">
+<p class="imported-note-heading"><strong data-imported-note-author>{{.Author}}</strong>
+<span class="imported-note-visibility" data-visibility="{{.Visibility}}">{{if eq .Visibility "private"}}Private{{else}}Public{{end}}</span></p>
+<p class="imported-note-times">Created <time data-imported-note-created datetime="{{.CreatedISO}}">{{.CreatedLabel}}</time> · Updated <time data-imported-note-updated datetime="{{.UpdatedISO}}">{{.UpdatedLabel}}</time></p>
+<div data-imported-note-body{{if or (not $.Formatting) (not $.Formatting.Markdown)}} style="white-space:pre-wrap"{{end}}>{{if $.Formatting}}{{renderRehearsalText .Body $.Formatting}}{{else}}{{.Body}}{{end}}</div>
+{{if .EditURL}}<a data-note-edit-link href="{{.EditURL}}">Edit note</a>
+{{end}}{{if .VisibilityURL}}<a data-note-visibility-link href="{{.VisibilityURL}}">Change visibility</a>
+{{end}}{{if .DeleteURL}}<a data-note-delete-link href="{{.DeleteURL}}">Remove note</a>
+{{end}}{{if .RevisionsURL}}<a data-note-revisions-link href="{{.RevisionsURL}}">View revisions</a>
+{{end}}{{if .AttachmentUploadURL}}<a data-note-attachment-upload-link href="{{.AttachmentUploadURL}}">Add attachments</a>
+{{end}}{{if .VisibilityChanges}}<ul aria-label="Visibility changes">
+{{range .VisibilityChanges}}<li data-note-visibility-activity data-note-visibility-result="{{.Visibility}}" data-note-visibility-version="{{.Version}}">Visibility changed from {{.Previous}} to {{.Visibility}} by {{.Actor}}</li>{{end}}
+</ul>{{end}}{{if .Files}}<ul aria-label="Note attachments">{{range .Files}}{{template "imported-file" .}}{{end}}</ul>{{end}}
+</li>{{end}}</ul>{{else}}<p>No notes.</p>{{end}}
+{{if .Deletions}}<h4>Removal activity</h4>
+<ul aria-label="Note removal activity">{{range .Deletions}}<li data-note-deletion-activity data-note-deletion-version="{{.Version}}">Note removed by {{.Actor}}</li>{{end}}</ul>
+{{end}}<section id="imported-issue-attachments" aria-labelledby="imported-issue-attachments-heading">
+<h4 id="imported-issue-attachments-heading">Issue attachments</h4>
+{{if .Files}}<ul>{{range .Files}}{{template "imported-file" .}}{{end}}</ul>{{else}}<p>No issue attachments.</p>{{end}}
+</section>
+</section>
+{{end}}{{define "imported-file"}}<li><a href="{{.URL}}" data-imported-file-id="{{.ID}}" aria-label="{{.Name}}">{{.Name}}</a> <span class="imported-file-size">· {{.ByteCount}} bytes</span>{{if .RemoveURL}} <a data-attachment-remove-link href="{{.RemoveURL}}">Remove attachment</a>{{end}}</li>{{end}}{{define "compatibility-status"}}
 <label>Status <select name="status" aria-label="Status" multiple size="5">
 <option value="0">All statuses</option>
 <option value="10">New</option>

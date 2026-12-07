@@ -2,7 +2,7 @@
 
 **MantisBT in Go** is a ModernPath showcase that takes selected workflows from the PHP MantisBT issue tracker and builds them in a Go application backed by PostgreSQL. The first runnable pilot covers the Reporter’s path from sign-in through project selection, issue submission, readback, and queue filtering. The repository also contains the interactive design prototype for the broader workspace. [Upstream MantisBT](https://github.com/mantisbt/mantisbt)
 
-[Open the prototype source](target/prototype/index.html) · [Browse the runnable Go pilot](https://github.com/ModernPath/mantisbt-go/tree/pilot/go-reporting/target)
+[Run the full Go walkthrough](#run-the-full-go-walkthrough) · [Open the prototype source](target/prototype/index.html) · [Browse the runnable Go pilot](https://github.com/ModernPath/mantisbt-go/tree/pilot/go-reporting/target)
 
 ## What we did
 
@@ -49,6 +49,18 @@ flowchart LR
 | **AI-assisted triage** | A triage service proposes an action using only evidence the requester can read. A maintainer can inspect, dismiss, or explicitly approve a proposal. Approval goes through the Issues operation and writes normal relationship history. | The prototype simulates this interaction. A separate local Go rehearsal exercised a deterministic provider and explicit approval. Production model evaluation and rollout remain open. |
 
 The pilot focuses on the reporting and readback boundary. Legacy installation and upgrades, extension behavior, broad REST and SOAP compatibility, and production deployment require their own migration and acceptance work.
+
+## Run the full Go walkthrough
+
+This branch runs the implemented Go workspace journeys on a fresh synthetic PostgreSQL database. It covers sign-in and report continuation, project selection, report history and search, linked legacy issue IDs, imported conversations, note and attachment visibility, and human-approved duplicate triage with ordinary issue history.
+
+```sh
+git clone --branch demo/full-app https://github.com/ModernPath/mantisbt-go.git
+cd mantisbt-go
+python3 target/tests/demo/full_app.py
+```
+
+The launcher prints loopback HTTPS links and disposable fixture sign-ins. It uses Python 3, Go, Docker with PostgreSQL 16, and OpenSSL. Run with `--check` for the HTTPS smoke test. The provider returns deterministic local suggestions. Broader administration, integrations, production migration, and external AI evaluation are later work. [Launcher guide](target/tests/demo/README.md)
 
 ## Run the pilot
 

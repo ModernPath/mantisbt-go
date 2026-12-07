@@ -15,6 +15,7 @@ import (
 
 	"mantisbtmodern.local/pilot/internal/id"
 	"mantisbtmodern.local/pilot/internal/identity"
+	"mantisbtmodern.local/pilot/internal/issues"
 	"mantisbtmodern.local/pilot/internal/projects"
 	"mantisbtmodern.local/pilot/internal/reporting"
 )
@@ -22,7 +23,9 @@ import (
 //go:embed workspace.html
 var workspaceHTML string
 
-var workspaceTemplate = template.Must(template.New("workspace").Parse(workspaceHTML + protectedHistory + "</body></html>"))
+var workspaceTemplate = template.Must(template.New("workspace").
+	Funcs(template.FuncMap{"renderRehearsalText": renderRehearsalText}).
+	Parse(workspaceHTML + protectedHistory + "</body></html>"))
 
 type WorkspaceFilterParser interface {
 	Parse(context.Context, map[string][]string, *reporting.Request) error
@@ -100,6 +103,79 @@ func (s *Server) workspace(w http.ResponseWriter, r *http.Request) {
 		name = profile.Username
 	}
 	view := workspaceViewFrom(queue, req, name, s.reports != nil, len(rawFields["issue"]) > 0)
+	if s.triageRuns != nil && queue.Details != nil && queue.Details.ID == req.Issue && id.IsCanonical(req.Issue) {
+		view.TriageReview = s.triageRuns.form(r.Context(), actorID, token, req.Issue)
+	}
+	if s.relationships != nil && queue.Relationships != nil && queue.Details != nil &&
+		queue.Details.ID == req.Issue && id.IsCanonical(req.Issue) {
+		view.Relationships = s.relationships.panel(actorID, token, req.Issue, *queue.Relationships)
+	}
+	if s.attachmentRemove != nil && view.Conversation != nil && queue.Details != nil &&
+		queue.Details.ID == req.Issue && id.IsCanonical(req.Issue) {
+		view.Conversation.attachRemovalPaths(req.Issue)
+	}
+	if s.attachmentUpload != nil && queue.Details != nil && queue.Details.ID == req.Issue && id.IsCanonical(req.Issue) {
+		view.AttachmentUploadURL = attachmentUploadPath(req.Issue, "")
+	}
+	if (s.noteEdit != nil || s.noteVisibility != nil || s.noteDelete != nil || s.noteRevisions != nil || s.attachmentUpload != nil) &&
+		queue.Details != nil && view.Conversation != nil &&
+		queue.Details.ID == req.Issue && id.IsCanonical(req.Issue) {
+		if s.noteDelete != nil {
+			view.Conversation.Deletions = queue.Conversation.Deletions
+		}
+		var changes map[string][]issues.ImportedVisibilityChange
+		if s.noteVisibility != nil {
+			changes = make(map[string][]issues.ImportedVisibilityChange)
+			for _, change := range queue.Conversation.VisibilityChanges {
+				changes[change.NoteID] = append(changes[change.NoteID], change)
+			}
+		}
+		var revisionLinks map[string]bool
+		if s.noteRevisions != nil {
+			revisionLinks = make(map[string]bool, len(queue.Conversation.RevisionNoteIDs))
+			for _, noteID := range queue.Conversation.RevisionNoteIDs {
+				revisionLinks[noteID] = true
+			}
+		}
+		for index := range view.Conversation.Notes {
+			note := &view.Conversation.Notes[index]
+			if !id.IsCanonical(note.ID) {
+				continue
+			}
+			if s.attachmentUpload != nil {
+				note.AttachmentUploadURL = attachmentUploadPath(req.Issue, note.ID)
+			}
+			if revisionLinks[note.ID] {
+				note.RevisionsURL = noteRevisionsPath(req.Issue, note.ID)
+			}
+			if s.noteEdit != nil {
+				note.EditURL = noteEditPath(req.Issue, note.ID)
+			}
+			if s.noteDelete != nil {
+				note.DeleteURL = noteDeletePath(req.Issue, note.ID)
+			}
+			if s.noteVisibility != nil {
+				note.VisibilityURL = noteVisibilityPath(req.Issue, note.ID)
+				note.VisibilityChanges = changes[note.ID]
+			}
+		}
+	}
+	// Details authorize the Inspector. The write command decides whether the
+	// current add-note, private-note and read-only policies permit submission.
+	if s.noteCreate != nil && queue.Details != nil && queue.Details.ID == req.Issue && id.IsCanonical(req.Issue) {
+		form, err := s.noteCreate.form(actorID, token, req.Issue)
+		if err != nil {
+			queueFailure(w, err)
+			return
+		}
+		view.NoteCreate = form
+	}
+	if s.numericJump != nil {
+		view.NumericJumpToken = s.numericJump.sign(actorID, token)
+	}
+	if s.reportContinuation != nil {
+		view.ReportEntry = reportEntryURL(queue.Project.ID)
+	}
 	if s.compatibilityFilters != nil {
 		if req.Compatibility == nil {
 			req.Compatibility = queue.Compatibility

@@ -4,6 +4,7 @@ import (
 	"net/url"
 	"strconv"
 
+	"mantisbtmodern.local/pilot/internal/formatting"
 	"mantisbtmodern.local/pilot/internal/issues"
 	"mantisbtmodern.local/pilot/internal/projects"
 	"mantisbtmodern.local/pilot/internal/reporting"
@@ -15,12 +16,19 @@ type workspaceView struct {
 	CanReport, IssueRequested, Ordinary bool
 	Search, Status, ResetURL            string
 	FilterPanel                         *filterPanel
+	NumericJumpToken                    string
 	Counts                              reporting.Counts
 	Headers                             []string
 	Rows                                []workspaceRow
 	Details                             *issues.Details
+	Conversation                        *importedConversationView
+	Formatting                          *formatting.Context
+	NoteCreate                          *noteCreateForm
+	AttachmentUploadURL                 string
+	Relationships                       *relationshipPanelView
+	TriageReview                        *triageReviewForm
 	Refresh, First, Last, Total         int64
-	ProjectPickerURL                    string
+	ProjectPickerURL, ReportEntry       string
 	CurrentURL, PreviousURL, NextURL    string
 	PreviousIssue, NextIssue            string
 }
@@ -47,6 +55,11 @@ func workspaceViewFrom(queue reporting.Queue, req reporting.Request, account str
 		Counts:   queue.Counts, Details: queue.Details, Total: queue.Total,
 		CurrentURL:       queueURL(req, queue.Page, ""),
 		ProjectPickerURL: projectsPath,
+		Formatting:       activeTextFormatting(queue.Formatting),
+	}
+	if queue.Details != nil && queue.Conversation != nil {
+		view.Conversation = importedConversationFrom(queue.Details.ID, *queue.Conversation)
+		view.Conversation.Formatting = view.Formatting
 	}
 	if req.View != "" {
 		view.ProjectPickerURL = filterURL(projectsPath, req)

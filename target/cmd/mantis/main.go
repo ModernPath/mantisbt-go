@@ -15,14 +15,18 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"mantisbtmodern.local/pilot/internal/app"
 	"mantisbtmodern.local/pilot/internal/identity"
+	identitypostgres "mantisbtmodern.local/pilot/internal/identity/postgres"
 	"mantisbtmodern.local/pilot/internal/issues"
 	reportstore "mantisbtmodern.local/pilot/internal/issues/postgres"
 	projectstore "mantisbtmodern.local/pilot/internal/projects/postgres"
 	queuestore "mantisbtmodern.local/pilot/internal/reporting/postgres"
 	"mantisbtmodern.local/pilot/internal/transport/web"
+	"mantisbtmodern.local/pilot/internal/triage"
+	triagepostgres "mantisbtmodern.local/pilot/internal/triage/postgres"
 )
 
 func main() {
@@ -64,7 +68,83 @@ func main() {
 		handler.AttachProjects(reader)
 		handler.AttachReportOptions(reader)
 		issueReader := reportstore.NewIssueReader(pool, reader, app.IssueProfiles{Identity: sessions})
+		if os.Getenv("MANTIS_PILOT_HISTORICAL_ATTRIBUTION_REHEARSAL") == "1" {
+			issueReader.SetHistoricalActors(identitypostgres.RehearsalAttribution{})
+		}
 		handler.AttachIssueRead(issues.NewReading(issueReader))
+		if os.Getenv("MANTIS_PILOT_TRIAGE_RUNS_REHEARSAL") == "1" {
+			catalogue := triagepostgres.NewCatalogue(pool, issueReader)
+			reviewer := triage.NewReviewer(catalogue, triage.DeterministicProvider{})
+			runs := triage.NewRuns(catalogue, reviewer, triagepostgres.NewRunStore(pool), func(actor string) bool {
+				_, active := sessions.Profile(actor)
+				return active
+			})
+			if os.Getenv("MANTIS_PILOT_TRIAGE_DECISIONS_REHEARSAL") == "1" {
+				runs.AttachDecisions(triagepostgres.NewDecisionStore(pool, catalogue, issueReader))
+			}
+			if err := handler.AttachRehearsalTriage(runs); err != nil {
+				log.Fatal("could not initialize triage review rehearsal")
+			}
+			workerContext, stopWorker := context.WithCancel(context.Background())
+			defer stopWorker()
+			go workTriageReviews(workerContext, runs)
+		}
+		if os.Getenv("MANTIS_PILOT_NOTE_CREATE_REHEARSAL") == "1" {
+			if err := handler.AttachRehearsalNoteCreate(issueReader); err != nil {
+				log.Fatal("could not initialize note creation rehearsal")
+			}
+		}
+		if os.Getenv("MANTIS_PILOT_IMPORTED_NOTES_REHEARSAL") == "1" {
+			notes := reportstore.NewIssueReader(pool, reader, app.IssueProfiles{Identity: sessions})
+			notes.SetHistoricalActors(identitypostgres.RehearsalAttribution{})
+			handler.AttachRehearsalIssueNotes(notes)
+		}
+		editNotes := os.Getenv("MANTIS_PILOT_NOTE_EDIT_REHEARSAL") == "1"
+		if editNotes {
+			if err := handler.AttachRehearsalNoteEdit(issueReader); err != nil {
+				log.Fatal("could not initialize note editing rehearsal")
+			}
+		}
+		changeNoteVisibility := os.Getenv("MANTIS_PILOT_NOTE_VISIBILITY_REHEARSAL") == "1"
+		if changeNoteVisibility {
+			if err := handler.AttachRehearsalNoteVisibility(issueReader); err != nil {
+				log.Fatal("could not initialize note visibility rehearsal")
+			}
+		}
+		deleteNotes := os.Getenv("MANTIS_PILOT_NOTE_DELETE_REHEARSAL") == "1"
+		if deleteNotes {
+			if err := handler.AttachRehearsalNoteDelete(issueReader); err != nil {
+				log.Fatal("could not initialize note removal rehearsal")
+			}
+		}
+		formatText := os.Getenv("MANTIS_PILOT_TEXT_FORMATTING_REHEARSAL") == "1"
+		readNoteRevisions := os.Getenv("MANTIS_PILOT_NOTE_REVISIONS_REHEARSAL") == "1"
+		if readNoteRevisions {
+			var revisions web.RehearsalNoteRevisionReader = issueReader
+			if formatText {
+				revisions = web.RehearsalNoteRevisionReadFunc(issueReader.ReadNoteRevisionsWithFormatting)
+			}
+			handler.AttachRehearsalNoteRevisions(revisions)
+		}
+		importedInspector := editNotes || os.Getenv("MANTIS_PILOT_IMPORTED_INSPECTOR_REHEARSAL") == "1"
+		if importedInspector || os.Getenv("MANTIS_PILOT_IMPORTED_ATTACHMENTS_REHEARSAL") == "1" {
+			handler.AttachRehearsalIssueAttachments(issueReader)
+		}
+		if os.Getenv("MANTIS_PILOT_ATTACHMENT_UPLOAD_REHEARSAL") == "1" {
+			if err := handler.AttachRehearsalAttachmentUpload(issueReader); err != nil {
+				log.Fatal("could not initialize attachment upload rehearsal")
+			}
+		}
+		if os.Getenv("MANTIS_PILOT_ATTACHMENT_REMOVE_REHEARSAL") == "1" {
+			if err := handler.AttachRehearsalAttachmentRemoval(issueReader); err != nil {
+				log.Fatal("could not initialize attachment removal rehearsal")
+			}
+		}
+		if os.Getenv("MANTIS_PILOT_NUMERIC_JUMP_REHEARSAL") == "1" {
+			if err := handler.AttachRehearsalNumericJump(issueReader); err != nil {
+				log.Fatal("could not initialize numeric issue jump rehearsal")
+			}
+		}
 		pageSize := 20
 		if setting := os.Getenv("MANTIS_PILOT_COMPAT_PAGE_SIZE"); setting != "" {
 			pageSize, err = strconv.Atoi(setting)
@@ -94,6 +174,31 @@ func main() {
 			}
 		}
 		queueAccess := app.QueueAccess(reader, issueReader)
+		if os.Getenv("MANTIS_PILOT_RELATIONSHIP_REHEARSAL") == "1" {
+			if err := handler.AttachRehearsalRelationships(issueReader); err != nil {
+				log.Fatal("could not initialize relationship rehearsal")
+			}
+			queueAccess.Relationships = issueReader.ReadRelationships
+		}
+		if formatText {
+			queueAccess.TextFormatting = issueReader.TextFormatting
+		}
+		if importedInspector {
+			switch {
+			case readNoteRevisions:
+				queueAccess.ImportedConversation = func(ctx context.Context, tx pgx.Tx, actor, issue string) (issues.ImportedConversation, error) {
+					return issueReader.ReadImportedConversationWithRevisionLinks(ctx, tx, actor, issue, changeNoteVisibility, deleteNotes)
+				}
+			case deleteNotes:
+				queueAccess.ImportedConversation = func(ctx context.Context, tx pgx.Tx, actor, issue string) (issues.ImportedConversation, error) {
+					return issueReader.ReadImportedConversationWithDeletion(ctx, tx, actor, issue, changeNoteVisibility)
+				}
+			case changeNoteVisibility:
+				queueAccess.ImportedConversation = issueReader.ReadImportedConversationWithVisibility
+			default:
+				queueAccess.ImportedConversation = issueReader.ReadImportedConversation
+			}
+		}
 		queue := queuestore.NewQueue(pool, queueAccess, provider)
 		handler.AttachQueue(queue)
 		if err := handler.AttachCompatibilityFilters(filterConfig, queuestore.FilterStore{Pool: pool, AuthorizeProject: queueAccess.Project}, queue); err != nil {
@@ -101,6 +206,9 @@ func main() {
 		}
 		if err := handler.AttachReporting(issues.NewReporting(app.ReportingProjects{Reader: reader}, reportstore.New(pool))); err != nil {
 			log.Fatal("could not initialize report form")
+		}
+		if os.Getenv("MANTIS_PILOT_REPORT_CONTINUATION_REHEARSAL") == "1" {
+			handler.AttachReportContinuation(identitypostgres.NewReportPreferences(pool, reader))
 		}
 	}
 	server := &http.Server{
@@ -110,6 +218,24 @@ func main() {
 		TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12},
 	}
 	log.Fatal(server.ListenAndServeTLS(*cert, *key))
+}
+
+func workTriageReviews(ctx context.Context, runs *triage.Runs) {
+	ticker := time.NewTicker(250 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			jobContext, cancel := context.WithTimeout(ctx, 6*time.Second)
+			_, err := runs.Work(jobContext)
+			cancel()
+			if err != nil && ctx.Err() == nil {
+				log.Print("triage review worker could not finish this poll")
+			}
+		}
+	}
 }
 
 func browserOrigin(authority string) (string, error) {
