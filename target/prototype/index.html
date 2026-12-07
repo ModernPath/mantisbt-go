@@ -1,0 +1,510 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Interactive Mantis Go issue-triage prototype with synthetic demo data.">
+  <title>Mantis — Issue workspace</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --canvas: #f7f6f2;
+      --paper: #fffefa;
+      --ink: #22231f;
+      --muted: #65655d;
+      --line: #e6e3da;
+      --mint: #dcedd9;
+      --orange: #e55230;
+      --dark-orange: #a5331d;
+      --mono: ui-monospace, SFMono-Regular, Consolas, monospace;
+      font: 14px/1.5 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--canvas); color: var(--ink); }
+    button, input, select, textarea { font: inherit; }
+    button { cursor: pointer; }
+    button:disabled { cursor: default; opacity: .58; }
+    button, input, select, textarea, a { -webkit-tap-highlight-color: transparent; }
+    :focus-visible { outline: 2px solid #146356; outline-offset: 3px; }
+    [hidden] { display: none !important; }
+    a { color: inherit; }
+    .shell { display: grid; grid-template-columns: 220px minmax(0, 1fr); min-height: 100dvh; }
+    .sidebar { display: flex; flex-direction: column; min-width: 0; padding: 27px 19px 18px; border-right: 1px solid var(--line); background: #efeee8; }
+    .brand { display: flex; align-items: center; gap: 11px; margin: 0 0 43px 6px; font-size: 24px; font-weight: 780; letter-spacing: -.075em; }
+    .brand-mark { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; color: white; background: var(--ink); font-size: 21px; line-height: 1; }
+    .nav-group { margin-bottom: 25px; }
+    .nav-title { margin: 0 8px 8px; color: var(--muted); font: 650 10px/1.2 var(--mono); letter-spacing: .12em; text-transform: uppercase; }
+    .nav-row { width: 100%; display: flex; align-items: center; gap: 11px; padding: 8px 10px; text-align: left; border: 0; border-radius: 8px; background: transparent; color: var(--ink); }
+    .nav-row:hover { background: #e5e3d8; }
+    .nav-row[aria-pressed="true"] { background: #dedfd3; font-weight: 700; }
+    .nav-icon { display: inline-grid; place-items: center; width: 17px; color: #55564c; font-size: 17px; line-height: 1; }
+    .project-dot { width: 9px; height: 9px; margin: 0 4px; background: #4a7663; border-radius: 3px; flex: none; }
+    .project-dot.platform { background: #a65c44; }
+    .nav-count { margin-left: auto; font: 11px var(--mono); color: var(--muted); }
+    .sidebar-footer { display: flex; align-items: center; gap: 9px; border-top: 1px solid #dedbcf; padding: 15px 3px 0; margin-top: auto; }
+    .reset-demo { margin: 0 0 10px 0; align-self: flex-start; }
+    .avatar { display: inline-grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 50%; color: #3a493d; background: #dce5d8; font: 700 10px var(--mono); }
+    .avatar.team { background: #f2e3d3; color: #6b4230; }
+    .avatar.design { background: #e8e1ef; color: #53406b; }
+    .account strong, .account small { display: block; }
+    .account small { color: var(--muted); font-size: 11px; }
+    .workspace { min-width: 0; }
+    .topbar { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 66px; padding: 10px 29px; border-bottom: 1px solid var(--line); }
+    .breadcrumb { display: flex; gap: 9px; align-items: center; color: var(--muted); white-space: nowrap; font-size: 13px; }
+    .breadcrumb strong { color: var(--ink); font-weight: 650; }
+    .top-actions { display: flex; align-items: center; gap: 12px; }
+    .search { display: flex; gap: 8px; align-items: center; width: clamp(150px, 20vw, 260px); padding: 6px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); color: var(--muted); }
+    .search input { width: 100%; min-width: 0; padding: 0; border: 0; background: transparent; color: var(--ink); outline: none; }
+    .search:focus-within { outline: 2px solid #146356; outline-offset: 2px; }
+    kbd { border: 1px solid var(--line); border-radius: 4px; padding: 1px 5px; background: var(--canvas); font: 10px var(--mono); }
+    .button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 7px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); color: var(--ink); text-decoration: none; font-weight: 650; white-space: nowrap; }
+    .button:hover { border-color: #9c9b8d; }
+    .button.primary { border-color: var(--ink); background: var(--ink); color: white; }
+    .button.primary:hover { background: #41443d; }
+    .button.orange { border-color: #bc4126; background: #bc4126; color: white; }
+    .button.orange:hover { background: #a3351e; }
+    .button.text { padding-inline: 5px; border-color: transparent; background: transparent; }
+    .button.small { padding: 5px 9px; font-size: 12px; }
+    .columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(340px, 34%); min-height: calc(100dvh - 66px); }
+    .queue { min-width: 0; padding: 29px 28px 30px; }
+    .intro { position: relative; overflow: hidden; min-height: 173px; display: flex; flex-direction: column; justify-content: center; padding: 25px; isolation: isolate; background: #242722; color: #fffef9; border-radius: 14px; }
+    .intro::before { content: ""; z-index: -1; position: absolute; inset: 0 0 0 51%; background: repeating-linear-gradient(90deg, transparent 0 23px, #e1efce22 24px 25px), repeating-linear-gradient(0deg, transparent 0 23px, #e1efce22 24px 25px); mask-image: linear-gradient(90deg, transparent, black 44%); }
+    .intro-art { position: absolute; z-index: -1; aspect-ratio: 1; width: 168px; right: 24px; top: 10px; border: 1px solid #aeb8a076; border-radius: 50%; box-shadow: inset 0 0 0 19px #242722, inset 0 0 0 20px #aeb8a076, inset 0 0 0 39px #242722, inset 0 0 0 40px #aeb8a076; }
+    .intro-art::before { content: ""; position: absolute; width: 19px; height: 19px; border-radius: 50%; inset: calc(50% - 9px); background: #ff7757; box-shadow: 0 0 35px #ff775766; }
+    .intro-art::after { content: ""; position: absolute; width: 10px; height: 10px; border-radius: 50%; left: 18px; top: 30px; background: #c8d3b6; }
+    .eyebrow { margin: 0 0 7px; font: 650 10px/1.3 var(--mono); text-transform: uppercase; letter-spacing: .14em; }
+    .intro .eyebrow { color: #cad7b6; }
+    h1 { margin: 0; font-size: clamp(29px, 4vw, 55px); line-height: 1.03; font-weight: 750; letter-spacing: -.075em; }
+    .intro p:last-child { margin: 9px 0 0; color: #d8ded1; font-size: 13px; }
+    .stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; margin: 12px 0 25px; }
+    .stat { display: flex; gap: 9px; align-items: center; padding: 10px 12px; background: var(--paper); border: 1px solid var(--line); border-radius: 9px; color: var(--ink); text-align: left; }
+    .stat:hover { border-color: #aaa99c; }
+    .stat strong { font: 700 17px/1 var(--mono); }
+    .stat span { color: var(--muted); font-size: 12px; }
+    .list-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+    .list-toolbar h2 { margin: 0; font-size: 23px; letter-spacing: -.055em; line-height: 1.2; }
+    .list-toolbar label { color: var(--muted); font-size: 12px; }
+    select { background: var(--paper); border: 1px solid var(--line); border-radius: 7px; padding: 6px 8px; color: var(--ink); }
+    .issue-list { display: grid; background: var(--paper); border: 1px solid var(--line); border-radius: 11px; overflow: hidden; }
+    .list-head, .issue-row { display: grid; grid-template-columns: minmax(0, 1fr) 89px 69px 28px; gap: 10px; align-items: center; padding: 0 13px; }
+    .list-head { min-height: 34px; background: #f3f1ea; text-transform: uppercase; color: var(--muted); font: 650 10px/1 var(--mono); letter-spacing: .06em; }
+    .issue-row { position: relative; text-align: left; width: 100%; min-height: 64px; background: var(--paper); color: var(--ink); border: 0; border-top: 1px solid var(--line); padding-block: 8px; }
+    .issue-row:hover { background: #f9f7ef; }
+    .issue-row[aria-pressed="true"] { background: #fff2e9; box-shadow: inset 3px 0 var(--orange); }
+    .issue-row:focus-visible { outline-offset: -3px; z-index: 1; }
+    .row-title { display: block; font-size: 13px; font-weight: 690; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .row-sub { display: block; margin-top: 2px; color: var(--muted); font: 10px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .pill { justify-self: start; display: inline-flex; align-items: center; gap: 5px; padding: 2px 6px; border-radius: 5px; font-size: 11px; font-weight: 700; white-space: nowrap; background: #efede6; color: #57554b; }
+    .pill.new { background: #f7e3cc; color: #754121; }
+    .pill.active { background: #e4e6f4; color: #424574; }
+    .pill.resolved { background: var(--mint); color: #365843; }
+    .priority { white-space: nowrap; font-size: 11px; color: var(--muted); }
+    .priority.high { color: #a23522; font-weight: 650; }
+    .empty { color: var(--muted); padding: 22px 14px; margin: 0; }
+    .list-foot { margin-top: 9px; color: var(--muted); font: 11px var(--mono); }
+    .inspector { min-width: 0; display: flex; flex-direction: column; background: var(--paper); border-left: 1px solid var(--line); padding: 24px 21px 26px; }
+    .detail-top, .detail-metadata, .agent-top, .dialog-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .issue-ref { color: var(--muted); font: 650 11px var(--mono); }
+    .detail-top .prototype { color: #50524a; font: 10px var(--mono); border: 1px solid var(--line); border-radius: 4px; padding: 3px 5px; }
+    .inspector h2 { font-size: clamp(20px, 2.45vw, 32px); line-height: 1.14; letter-spacing: -.058em; font-weight: 760; margin: 12px 0 13px; }
+    .detail-metadata { justify-content: flex-start; flex-wrap: wrap; }
+    .detail-metadata select { font-size: 11px; font-weight: 650; }
+    .detail-metadata .avatar { width: 25px; height: 25px; font-size: 9px; }
+    .detail-description { color: var(--muted); margin: 14px 0 16px; }
+    .agent { background: #f1f3ea; border: 1px solid #dfe4d6; border-radius: 11px; padding: 13px; }
+    .agent-top { justify-content: flex-start; gap: 9px; margin-bottom: 8px; }
+    .spark { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 7px; background: #dce7d7; color: #375843; font-size: 18px; }
+    .agent-top h3 { margin: 0; font-size: 14px; letter-spacing: -.025em; }
+    .agent-top small { margin-left: auto; color: #4e6755; font: 10px var(--mono); }
+    .agent p { margin: 0 0 9px; color: #47524a; font-size: 12px; }
+    .agent h4 { margin: 10px 0 4px; font-size: 12px; }
+    .evidence { display: block; padding: 8px 9px; margin-bottom: 8px; border: 1px solid #d9e0d1; border-radius: 6px; background: #fbfcf8; color: #294836; text-align: left; width: 100%; font-size: 12px; font-weight: 650; }
+    .evidence:hover { border-color: #637d69; }
+    .agent-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+    .activity { margin-top: 20px; }
+    .activity h3 { margin: 0 0 8px; font-size: 14px; letter-spacing: -.025em; }
+    .activity ol { list-style: none; padding: 0; margin: 0; }
+    .activity li { display: flex; gap: 8px; align-items: center; color: var(--muted); font-size: 11px; min-height: 27px; }
+    .activity li::before { content: ""; display: block; width: 7px; height: 7px; border: 2px solid #a7ad9f; border-radius: 50%; flex: none; }
+    dialog { border: 1px solid var(--line); border-radius: 13px; padding: 20px; width: min(94vw, 510px); max-height: 88vh; background: var(--paper); color: var(--ink); box-shadow: 0 20px 70px #17181540; }
+    dialog::backdrop { background: #22251f91; }
+    dialog h2 { margin: 0; font-size: 24px; letter-spacing: -.055em; }
+    .report-fields { display: grid; gap: 11px; margin-top: 15px; }
+    .form-row { display: grid; gap: 8px; grid-template-columns: 1fr 1fr; }
+    .report-fields label { display: grid; gap: 4px; font-size: 12px; font-weight: 670; }
+    .report-fields input, .report-fields textarea { background: white; border: 1px solid #c9c6bd; border-radius: 6px; padding: 7px 8px; width: 100%; }
+    .report-fields textarea { resize: vertical; }
+    .form-actions { display: flex; justify-content: flex-end; gap: 7px; margin-top: 4px; }
+    .toast { position: fixed; right: 18px; bottom: 18px; margin: 0; max-width: calc(100vw - 36px); border-radius: 8px; background: var(--ink); color: #fff; padding: 9px 12px; box-shadow: 0 6px 18px #22231f23; z-index: 3; }
+    @media (max-width: 1250px) {
+      .shell { grid-template-columns: 172px minmax(0, 1fr); }
+      .sidebar { padding-inline: 12px; }
+      .queue { padding-inline: 18px; }
+      .inspector { padding-inline: 15px; }
+      .columns { grid-template-columns: minmax(0, 1fr) minmax(305px, 35%); }
+      .list-head, .issue-row { grid-template-columns: minmax(0, 1fr) 78px 50px 25px; gap: 5px; padding-inline: 8px; }
+    }
+    @media (max-width: 1020px) {
+      .columns { grid-template-columns: minmax(0, 1fr); }
+      .inspector { padding: 20px 18px; border-left: 0; border-top: 1px solid var(--line); }
+    }
+    @media (max-width: 660px) {
+      .shell { grid-template-columns: minmax(0, 1fr); }
+      .sidebar { display: flex; flex-flow: row wrap; gap: 8px; padding: 8px 12px; border-right: 0; border-bottom: 1px solid var(--line); }
+      .brand { margin: 0; font-size: 20px; }
+      .brand-mark { width: 28px; height: 28px; }
+      .nav-group { display: flex; flex-wrap: wrap; gap: 3px; margin: 0; }
+      .nav-title, .sidebar-footer, .nav-row .nav-icon, .nav-count { display: none; }
+      .reset-demo { margin: 0; }
+      .nav-row { width: auto; padding: 5px 7px; font-size: 12px; }
+      .nav-group.projects { width: 100%; }
+      .topbar { flex-wrap: wrap; padding: 8px 12px; }
+      .top-actions { flex: 1 1 100%; justify-content: space-between; }
+      .search { width: min(100%, 240px); }
+      .queue { padding: 12px; }
+      .intro { min-height: 142px; padding: 16px; }
+      .intro-art { right: 3px; opacity: .55; width: 115px; }
+      .stats { margin-bottom: 15px; gap: 5px; }
+      .stat { flex-wrap: wrap; gap: 4px; padding: 7px; }
+      .list-head, .issue-row { grid-template-columns: minmax(0, 1fr) 77px 43px; }
+      .list-head span:last-child, .issue-row .avatar { display: none; }
+      .inspector { padding: 16px 12px; }
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      html { scroll-behavior: smooth; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar" aria-label="Workspace navigation">
+      <div class="brand"><span class="brand-mark" aria-hidden="true">⌁</span>Mantis<span aria-hidden="true" style="color:var(--orange)">.</span></div>
+      <nav class="nav-group" aria-labelledby="workspace-nav">
+        <h2 class="nav-title" id="workspace-nav">Workspace</h2>
+        <button class="nav-row" data-view="triage" aria-pressed="true"><span class="nav-icon" aria-hidden="true">◈</span>Triage<span class="nav-count" id="nav-triage"></span></button>
+        <button class="nav-row" data-view="mine" aria-pressed="false"><span class="nav-icon" aria-hidden="true">◎</span>My queue</button>
+        <button class="nav-row" data-view="all" aria-pressed="false"><span class="nav-icon" aria-hidden="true">☷</span>All issues</button>
+      </nav>
+      <nav class="nav-group projects" aria-labelledby="projects-nav">
+        <h2 class="nav-title" id="projects-nav">Projects</h2>
+        <button class="nav-row" data-view="Web app" aria-pressed="false"><span class="project-dot" aria-hidden="true"></span>Web app</button>
+        <button class="nav-row" data-view="Platform" aria-pressed="false"><span class="project-dot platform" aria-hidden="true"></span>Platform</button>
+      </nav>
+      <div class="sidebar-footer"><span class="avatar" aria-hidden="true">MK</span><div class="account"><strong>Mira K.</strong><small>Maintainer</small></div></div>
+      <button class="button text small reset-demo" id="reset-demo" type="button">Reset demo</button>
+    </aside>
+    <div class="workspace">
+      <header class="topbar">
+        <div class="breadcrumb"><span>Workspace</span><span aria-hidden="true">/</span><strong id="breadcrumb">Triage</strong></div>
+        <div class="top-actions">
+          <label class="search"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Find an issue" aria-label="Find an issue"><kbd aria-hidden="true">/</kbd></label>
+          <button class="button orange" id="open-report" type="button"><span aria-hidden="true">＋</span>Report issue</button>
+        </div>
+      </header>
+      <main class="columns">
+        <section class="queue" aria-labelledby="queue-title">
+          <div class="intro">
+            <div class="intro-art" aria-hidden="true"></div>
+            <p class="eyebrow" id="queue-scope">Workspace</p>
+            <h1 id="queue-title">Triage desk</h1>
+            <p id="queue-description">Review new reports and decide what happens next.</p>
+          </div>
+          <div class="stats" aria-label="Quick status filters">
+            <button type="button" class="stat" data-status="New"><strong id="count-new">0</strong><span>Needs triage</span></button>
+            <button type="button" class="stat" data-status="In progress"><strong id="count-active">0</strong><span>In progress</span></button>
+            <button type="button" class="stat" data-status="Resolved"><strong id="count-resolved">0</strong><span>Resolved</span></button>
+          </div>
+          <div class="list-toolbar">
+            <h2>Issue queue</h2>
+            <label>Status <select id="status-filter"><option value="">All statuses</option><option>New</option><option>In progress</option><option>Resolved</option></select></label>
+          </div>
+          <div class="issue-list">
+            <div class="list-head" aria-hidden="true"><span>Issue</span><span>Status</span><span>Priority</span><span>Owner</span></div>
+            <div id="rows"></div>
+          </div>
+          <div class="list-foot" id="list-count" role="status"></div>
+        </section>
+        <aside class="inspector" id="inspector" aria-label="Issue details"></aside>
+      </main>
+    </div>
+  </div>
+  <dialog id="report-dialog" aria-labelledby="report-title">
+    <div class="dialog-top"><h2 id="report-title">Report an issue</h2><button class="button text" type="button" id="close-report" aria-label="Close report form">✕</button></div>
+    <form class="report-fields" id="report-form">
+      <div class="form-row">
+        <label>Project<select name="project"><option>Web app</option><option>Platform</option></select></label>
+        <label>Category<select name="category"><option>Web application</option><option>Accessibility</option><option>Integrations</option><option>Performance</option></select></label>
+      </div>
+      <label>Summary<input name="title" required maxlength="140" autofocus></label>
+      <label>Description<textarea name="description" rows="3" required maxlength="2000"></textarea></label>
+      <label>Steps to reproduce<textarea name="steps" rows="3" maxlength="1600"></textarea></label>
+      <label>Additional information<textarea name="additional" rows="2" maxlength="1600"></textarea></label>
+      <div class="form-actions"><button class="button" type="button" id="cancel-report">Cancel</button><button class="button orange" type="submit">Create issue</button></div>
+    </form>
+  </dialog>
+  <dialog id="evidence-dialog" aria-labelledby="evidence-title">
+    <div class="dialog-top"><h2 id="evidence-title"></h2><form method="dialog"><button class="button text" aria-label="Close related issue">✕</button></form></div>
+    <p id="evidence-description"></p>
+  </dialog>
+  <p class="toast" id="toast" role="status" hidden></p>
+  <script>
+    const seeds = [
+      { id: 142, title: 'Search returns no results after switching projects', project: 'Web app', category: 'Web application', status: 'New', priority: 'High', owner: 'MK', description: 'The issue list is empty after switching back to Test Project. Clearing the saved filter brings the results back.' },
+      { id: 141, title: 'Invite link expires before account activation', project: 'Platform', category: 'Integrations', status: 'New', priority: 'High', owner: 'JP', description: 'A new user follows the invitation link and sees an expired invitation before choosing a password.' },
+      { id: 140, title: 'Keyboard focus disappears in the project switcher', project: 'Web app', category: 'Accessibility', status: 'New', priority: 'Medium', owner: 'AN', description: 'Opening the switcher with the keyboard moves focus away from the project list.' },
+      { id: 139, title: 'CSV export ignores the selected date range', project: 'Platform', category: 'Integrations', status: 'In progress', priority: 'Medium', owner: 'MK', description: 'The exported issue list contains records from outside the date range selected in the report.' },
+      { id: 138, title: 'Attachment upload progress stalls on retry', project: 'Web app', category: 'Web application', status: 'In progress', priority: 'Low', owner: 'JP', description: 'After a network interruption, a retry succeeds but the progress indicator remains at 0%.' },
+      { id: 137, title: 'Saved issue filter loses search results on project change', project: 'Web app', category: 'Web application', status: 'Resolved', priority: 'Medium', owner: 'AN', description: 'Changing projects keeps a saved filter from the previous project. Returning to the original project produces an empty list until the filter is reset.' },
+    ];
+    const people = { MK: 'Mira K.', JP: 'Jo P.', AN: 'Ari N.' };
+    const tones = { MK: '', JP: 'team', AN: 'design' };
+    const statuses = ['New', 'In progress', 'Resolved'];
+    const statusClass = { New: 'new', 'In progress': 'active', Resolved: 'resolved' };
+    const views = {
+      triage: ['Triage', 'Triage desk', 'Review new reports and decide what happens next.'],
+      mine: ['My queue', 'My queue', 'Issues assigned to you across the workspace.'],
+      all: ['All issues', 'All issues', 'Browse issues and follow their progress.'],
+      'Web app': ['Web app', 'Web app', 'Issues for the web experience.'],
+      Platform: ['Platform', 'Platform', 'Issues for the platform and integrations.'],
+    };
+    const storageKey = 'mantis-workspace-prototype-v1';
+    const get = id => document.getElementById(id);
+    const rows = get('rows');
+    const inspector = get('inspector');
+    const search = get('search');
+    const filter = get('status-filter');
+    const report = get('report-dialog');
+    const form = get('report-form');
+    const toast = get('toast');
+    let issues = structuredClone(seeds);
+    try {
+      const fixture = localStorage.getItem(storageKey);
+      if (fixture) issues = JSON.parse(fixture);
+    } catch { /* The prototype also runs without local storage. */ }
+    let view = 'triage';
+    let selected = issues[0]?.id;
+    let activeProposal = null;
+    let messageTimer;
+
+    function escapeHTML(value) {
+      return String(value ?? '').replace(/[&<>"']/g, char => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[char]));
+    }
+
+    function save() {
+      try { localStorage.setItem(storageKey, JSON.stringify(issues)); } catch {}
+    }
+
+    function notify(message) {
+      clearTimeout(messageTimer);
+      toast.textContent = message;
+      toast.hidden = false;
+      messageTimer = setTimeout(() => { toast.hidden = true; }, 2800);
+    }
+
+    function renderQueue() {
+      const [crumb, title, description] = views[view];
+      get('breadcrumb').textContent = crumb;
+      get('queue-title').textContent = title;
+      get('queue-description').textContent = description;
+      get('queue-scope').textContent = ['Web app', 'Platform'].includes(view) ? 'Project' : 'Workspace';
+      document.querySelectorAll('[data-view]').forEach(button => button.setAttribute('aria-pressed', button.dataset.view === view));
+      const newCount = issues.filter(issue => issue.status === 'New').length;
+      get('nav-triage').textContent = newCount;
+      const contextual = issues.filter(issue => view === 'mine' ? issue.owner === 'MK' : ['Web app', 'Platform'].includes(view) ? issue.project === view : true);
+      get('count-new').textContent = contextual.filter(issue => issue.status === 'New').length;
+      get('count-active').textContent = contextual.filter(issue => issue.status === 'In progress').length;
+      get('count-resolved').textContent = contextual.filter(issue => issue.status === 'Resolved').length;
+      const words = search.value.toLowerCase().trim().split(/\s+/).filter(Boolean);
+      const visible = contextual.filter(issue => {
+        const haystack = `MAN-${issue.id} ${issue.title} ${issue.description} ${issue.category}`.toLowerCase();
+        return (!filter.value || issue.status === filter.value) && words.every(word => haystack.includes(word));
+      });
+      rows.innerHTML = visible.length ? visible.map(issue => `
+        <button class="issue-row" type="button" data-issue="${issue.id}" aria-pressed="${issue.id === selected}">
+          <span><span class="row-title">${escapeHTML(issue.title)}</span><span class="row-sub">MAN-${issue.id} · ${escapeHTML(issue.project)}</span></span>
+          <span class="pill ${statusClass[issue.status]}">${escapeHTML(issue.status)}</span>
+          <span class="priority ${issue.priority === 'High' ? 'high' : ''}">${escapeHTML(issue.priority)}</span>
+          <span class="avatar ${tones[issue.owner] ?? ''}" title="${escapeHTML(people[issue.owner])}">${escapeHTML(issue.owner)}</span>
+        </button>`).join('') : '<p class="empty">No issues match. Try another status or search.</p>';
+      get('list-count').textContent = `${visible.length} of ${contextual.length} issues`;
+    }
+
+    function createProposal(issue) {
+      if (issue.id === 142) {
+        return { issueId: issue.id, match: 137, reason: 'Both reports describe empty search results after a project change while a saved filter is active.', question: 'Does the issue still occur with a fresh filter?' };
+      }
+      const keywords = new Set(issue.title.toLowerCase().match(/[a-z]{5,}/g) ?? []);
+      const candidates = issues
+        .filter(item => item.id !== issue.id && item.project === issue.project)
+        .map(item => ({ item, score: (item.title.toLowerCase().match(/[a-z]{5,}/g) ?? []).filter(word => keywords.has(word)).length }))
+        .sort((left, right) => right.score - left.score || left.item.id - right.item.id);
+      const match = candidates[0]?.score >= 2 ? candidates[0].item : null;
+      return { issueId: issue.id, match: match?.id, reason: 'This report shares topic terms with the related issue. Review both descriptions before linking them.', question: issue.steps ? '' : 'What exact steps reproduce this, and what did you expect to see?' };
+    }
+
+    function proposalHTML(issue) {
+      if (issue.duplicate) return `<p>Linked as a duplicate of <strong>MAN-${issue.duplicate}</strong>. The decision is in issue history.</p>`;
+      if (activeProposal?.issueId !== issue.id) {
+        return '<p>Find related reports and draft a clarification for review.</p><button class="button small primary" type="button" data-action="run">Review with AI <span aria-hidden="true">↗</span></button>';
+      }
+      const match = issues.find(item => item.id === activeProposal.match);
+      return `
+        ${match ? `<h4>Possible duplicate</h4>
+        <button class="evidence" type="button" data-action="evidence">MAN-${match.id} · ${escapeHTML(match.title)} <span aria-hidden="true">↗</span></button>
+        <p>${escapeHTML(activeProposal.reason)}</p>` : '<p>No likely duplicate in this project.</p>'}
+        ${activeProposal.question ? `<h4>Suggested question</h4><p>${escapeHTML(activeProposal.question)}</p>` : ''}
+        <div class="agent-actions">${match ? '<button class="button small primary" type="button" data-action="accept">Link duplicate</button>' : ''}
+          <button class="button small" type="button" data-action="dismiss">Dismiss</button></div>`;
+    }
+
+    function renderDetail() {
+      const issue = issues.find(item => item.id === selected);
+      if (!issue) {
+        inspector.innerHTML = '<p class="empty">Select an issue to see its details.</p>';
+        return;
+      }
+      const history = issue.history ?? ['Issue reported'];
+      inspector.innerHTML = `
+        <div class="detail-top"><span class="issue-ref">MAN-${issue.id} / ${escapeHTML(issue.project)}</span><span class="prototype">Demo workspace</span></div>
+        <h2 tabindex="-1">${escapeHTML(issue.title)}</h2>
+        <div class="detail-metadata">
+          <select id="issue-status" aria-label="Issue status">${statuses.map(status => `<option${status === issue.status ? ' selected' : ''}>${status}</option>`).join('')}</select>
+          <span class="pill">${escapeHTML(issue.category)}</span>
+          <span class="avatar ${tones[issue.owner] ?? ''}" title="${escapeHTML(people[issue.owner])}">${escapeHTML(issue.owner)}</span>
+        </div>
+        <p class="detail-description">${escapeHTML(issue.description)}</p>
+        ${issue.steps || issue.additional ? `<details class="detail-description"><summary>Reproduction and notes</summary>${issue.steps ? `<p>${escapeHTML(issue.steps).replace(/\n/g, '<br>')}</p>` : ''}${issue.additional ? `<p>${escapeHTML(issue.additional).replace(/\n/g, '<br>')}</p>` : ''}</details>` : ''}
+        <section class="agent" aria-labelledby="agent-title">
+          <div class="agent-top"><span class="spark" aria-hidden="true">✦</span><h3 id="agent-title">Triage agent</h3><small>Simulated AI</small></div>
+          ${proposalHTML(issue)}
+        </section>
+        <section class="activity" aria-labelledby="activity-title"><h3 id="activity-title">Activity</h3><ol>${history.map(item => `<li>${escapeHTML(item)}</li>`).join('')}</ol></section>`;
+    }
+
+    function render() { renderQueue(); renderDetail(); }
+
+    document.querySelectorAll('[data-view]').forEach(button => button.addEventListener('click', () => {
+      view = button.dataset.view;
+      search.value = '';
+      filter.value = '';
+      renderQueue();
+    }));
+    document.querySelectorAll('[data-status]').forEach(button => button.addEventListener('click', () => {
+      filter.value = button.dataset.status;
+      renderQueue();
+    }));
+    search.addEventListener('input', () => {
+      if (search.value && view === 'triage') {
+        view = 'all';
+        filter.value = '';
+      }
+      renderQueue();
+    });
+    filter.addEventListener('change', renderQueue);
+    document.addEventListener('keydown', event => {
+      if (event.key === '/' && !event.target.matches('input, textarea, select, [contenteditable]') && !document.querySelector('dialog[open]')) {
+        event.preventDefault();
+        search.focus();
+      }
+    });
+    rows.addEventListener('click', event => {
+      const button = event.target.closest('[data-issue]');
+      if (!button) return;
+      selected = Number(button.dataset.issue);
+      activeProposal = null;
+      render();
+      if (window.matchMedia('(max-width: 1020px)').matches) {
+        inspector.querySelector('h2')?.focus();
+      } else {
+        rows.querySelector(`[data-issue="${selected}"]`)?.focus({ preventScroll: true });
+      }
+    });
+    inspector.addEventListener('change', event => {
+      if (event.target.id !== 'issue-status') return;
+      const issue = issues.find(item => item.id === selected);
+      issue.status = event.target.value;
+      issue.history = [...(issue.history ?? ['Issue reported']), `Mira K. changed status to ${issue.status}`];
+      save();
+      render();
+      get('issue-status').focus({ preventScroll: true });
+      notify('Issue status updated');
+    });
+    inspector.addEventListener('click', event => {
+      const control = event.target.closest('[data-action]');
+      if (!control) return;
+      const issue = issues.find(item => item.id === selected);
+      const dialog = get('evidence-dialog');
+      switch (control.dataset.action) {
+        case 'run':
+          activeProposal = createProposal(issue);
+          renderDetail();
+          inspector.querySelector('[data-action="evidence"], [data-action="dismiss"]')?.focus({ preventScroll: true });
+          break;
+        case 'evidence': {
+          const match = issues.find(item => item.id === activeProposal.match);
+          get('evidence-title').textContent = `MAN-${match.id} · ${match.title}`;
+          get('evidence-description').textContent = match.description;
+          dialog.showModal();
+          break;
+        }
+        case 'accept':
+          issue.duplicate = activeProposal.match;
+          issue.history = [...(issue.history ?? ['Issue reported']), `Mira K. linked MAN-${issue.duplicate} as the original issue`];
+          activeProposal = null;
+          save();
+          renderDetail();
+          inspector.querySelector('h2')?.focus({ preventScroll: true });
+          notify('Duplicate link saved');
+          break;
+        case 'dismiss':
+          activeProposal = null;
+          renderDetail();
+          inspector.querySelector('[data-action="run"]')?.focus({ preventScroll: true });
+          notify('Triage suggestions dismissed');
+          break;
+      }
+    });
+    get('open-report').addEventListener('click', () => {
+      form.reset();
+      if (['Web app', 'Platform'].includes(view)) form.elements.project.value = view;
+      report.showModal();
+    });
+    get('close-report').addEventListener('click', () => report.close());
+    get('cancel-report').addEventListener('click', () => report.close());
+    get('reset-demo').addEventListener('click', () => {
+      if (!confirm('Reset the demo and discard your changes in this browser?')) return;
+      issues = structuredClone(seeds);
+      view = 'triage';
+      selected = issues[0].id;
+      activeProposal = null;
+      filter.value = '';
+      search.value = '';
+      save();
+      render();
+      notify('Demo reset');
+    });
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      const data = Object.fromEntries(new FormData(form));
+      if (!data.title.trim() || !data.description.trim()) {
+        notify('Enter a summary and description.');
+        return;
+      }
+      const id = Math.max(142, ...issues.map(issue => issue.id)) + 1;
+      issues.unshift({ ...data, id, status: 'New', priority: 'Medium', owner: 'MK', history: ['Mira K. reported the issue'] });
+      selected = id;
+      activeProposal = null;
+      view = 'all';
+      filter.value = '';
+      search.value = '';
+      save();
+      report.close();
+      render();
+      inspector.querySelector('h2')?.focus();
+      notify(`MAN-${id} created`);
+    });
+
+    render();
+  </script>
+</body>
+</html>
