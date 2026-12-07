@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -9,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"mantisbtmodern.local/pilot/internal/app"
 	issuepostgres "mantisbtmodern.local/pilot/internal/issues/postgres"
 	projectpostgres "mantisbtmodern.local/pilot/internal/projects/postgres"
@@ -17,7 +19,8 @@ import (
 func noteFixture(t *testing.T) (queueDB, string) {
 	t.Helper()
 	db := openWorkspaceQueueDB(t)
-	db.exec(t, "GRANT INSERT ON issue_notes, issue_note_activity, issue_note_receipts TO "+db.role)
+	db.exec(t, "GRANT INSERT (issue_id, author_id, note, visibility, created_at) ON issue_notes TO "+db.role)
+	db.exec(t, "GRANT INSERT ON issue_note_activity, issue_note_receipts TO "+db.role)
 	db.exec(t, "GRANT UPDATE (updated_at) ON issues TO "+db.role)
 	db.exec(t, `UPDATE project_members SET role_level=25 WHERE actor_id=$1 AND project_id=$2`, firstActor, pilotProject)
 	db.insert(t, 801, pilotProject, pilotCategory, firstActor, "new", "public", "2025-01-15", "2025-01-15", false)
@@ -177,6 +180,16 @@ func TestNotesPostgresCreateRetryAndRollback(t *testing.T) {
 // Epic 945 criterion ab10e794-a211-5b89-a007-a94e90dd8112; TestCase 4efb20ce-2612-43c6-b6f8-89a5afb56457.
 func TestNotesPostgresCreatePolicyAndLimits(t *testing.T) {
 	db, issue := noteFixture(t)
+	for _, column := range []struct{ name, value string }{
+		{"legacy_note_id", "98204"}, {"source_instance, source_note_id", "'untrusted', 1"}, {"retired_at", "now()"},
+	} {
+		_, err := db.pool.Exec(context.Background(), `INSERT INTO issue_notes (issue_id, author_id, note, visibility,`+column.name+
+			`) VALUES ($1,$2,'Should be refused','public',`+column.value+`)`, issue, firstActor)
+		var refused *pgconn.PgError
+		if !errors.As(err, &refused) || refused.Code != "42501" {
+			t.Fatalf("runtime INSERT of %s did not get a PostgreSQL permission refusal: %v", column.name, err)
+		}
+	}
 	path := issueDetailPath + issue + "/notes"
 	location := "/workspace?issue=" + issue + "&project=" + pilotProject + "#issue-inspector"
 	inspector := visit(db.server, http.MethodGet, "/workspace?project="+pilotProject+"&issue="+issue, "", db.session, nil)

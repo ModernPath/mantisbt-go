@@ -70,9 +70,10 @@ compatibility policy. The defaults are Reporter (25) for persistent or saved
 filters, Developer (55) to read another user's private note, and Manager (70)
 for summary.
 
-The Inspector note form also needs INSERT on `issue_notes`,
-`issue_note_activity` and `issue_note_receipts`, and column-level UPDATE
-on `issues(updated_at)`. Keep note policy and migrations under the
+The Inspector note form needs column-level INSERT on
+`issue_notes(issue_id, author_id, note, visibility, created_at)`,
+INSERT on `issue_note_activity` and `issue_note_receipts`, and
+column-level UPDATE on `issues(updated_at)`. Keep note policy and migrations under the
 separate provisioning role. The default thresholds are Reporter (25) to
 add a public or private note and Manager (70) to add a note to a resolved
 or closed issue. Configure the owning project via `issue_note_policies`.
