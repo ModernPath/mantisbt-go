@@ -84,6 +84,10 @@ If provisioning uses blanket table SELECT grants, revoke SELECT on that
 table before starting the service. The default owner and other-user edit
 thresholds are Developer (55) and use the owning project's note policies.
 
+The visibility action also needs column-level UPDATE on `issue_notes(visibility, version)`.
+Its default threshold is Updater (40), and changing another author's note also
+requires the project's edit threshold for other authors.
+
 Give the runtime login direct SELECT on `issue_attachments` for issue
 detail and downloads. The Inspector and the download route both check
 current issue and note access. The download serves the stored bytes as a

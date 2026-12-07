@@ -21,6 +21,7 @@ type workspaceView struct {
 	Details                             *issues.Details
 	NoteForm                            *noteCreateForm
 	NoteEditing                         bool
+	NoteVisibility                      bool
 	Refresh, First, Last, Total         int64
 	ProjectPickerURL                    string
 	CurrentURL, PreviousURL, NextURL    string

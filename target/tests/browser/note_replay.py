@@ -241,7 +241,7 @@ def seed_lifecycle_fixture(dsn, schema, action):
         owner = f"'{note_id}'" if note_id else "NULL"
         values.append(
             f"('{file_id}', '{journey.ISSUE}', {owner}, '{journey.AUTHOR}', '{name}', "
-            f"'text/plain', decode('{content.hex()}', 'hex'), {len(content)}, statement_timestamp())"
+            f"'text/plain', decode('{content.hex()}', 'hex'), {len(content)})"
         )
     projects.psql(dsn, f"""
         SET search_path TO {schema};
@@ -254,6 +254,11 @@ def seed_lifecycle_fixture(dsn, schema, action):
         VALUES ('{LIFECYCLE_NOTE}', '{journey.ISSUE}', '{journey.AUTHOR}', {NOTE_ALIAS},
                 '{LIFECYCLE_BODY}', '{"public" if action == "delete" else "private"}', statement_timestamp());
     """)
+    if action == "visibility":
+        projects.psql(dsn, f"""
+            UPDATE {schema}.project_members SET role_level = 40
+            WHERE project_id = '{projects.PUBLIC_PROJECT}' AND actor_id = '{journey.AUTHOR}';
+        """)
     if action == "delete":
         projects.psql(dsn, f"""
             SET search_path TO {schema};
@@ -268,7 +273,7 @@ def seed_lifecycle_fixture(dsn, schema, action):
     projects.psql(dsn, f"""
         SET search_path TO {schema};
         INSERT INTO issue_attachments
-            (id, issue_id, note_id, author_id, filename, content_type, content, byte_count, created_at)
+            (id, issue_id, note_id, uploader_id, filename, media_type, bytes, byte_count)
         VALUES {", ".join(values)};
     """)
 
@@ -293,13 +298,15 @@ def temporary_match(page, base, **filters):
     # This is the same normal GET endpoint used by the Temporary search form.
     # A note-author selector uses the fixture's explicit legacy actor alias.
     query = urlencode({"project": projects.PUBLIC_PROJECT, **filters})
-    submitted = page.request.get(base + "/workspace/search?" + query, max_redirects=0)
+    endpoint = base + "/workspace/search?" + query
+    with page.expect_response(lambda response: response.url == endpoint) as observed:
+        page.goto(endpoint)
+    submitted = observed.value
     assert submitted.status == 303, submitted.status
     location = urlsplit(submitted.headers["location"])
     assert location.path == "/workspace"
     assert parse_qs(location.query)["view"] == ["temporary"]
     assert parse_qs(location.query)["project"] == [projects.PUBLIC_PROJECT]
-    page.goto(base + location.path + "?" + location.query)
     expect(page.locator("#issue-queue")).to_be_visible()
     return page.locator(f'#issue-queue tbody tr[data-issue-id="{journey.ISSUE}"]').count() == 1
 

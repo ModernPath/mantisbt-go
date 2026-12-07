@@ -135,6 +135,10 @@ func (s *Server) editIssueNote(w http.ResponseWriter, r *http.Request, issue, no
 }
 
 func readNoteEditForm(w http.ResponseWriter, r *http.Request) (url.Values, int) {
+	return readVersionedNoteForm(w, r, "note")
+}
+
+func readVersionedNoteForm(w http.ResponseWriter, r *http.Request, field string) (url.Values, int) {
 	media, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || len(r.Header.Values("Content-Type")) != 1 || media != "application/x-www-form-urlencoded" ||
 		(len(params) != 0 && (len(params) != 1 || !strings.EqualFold(params["charset"], "UTF-8"))) {
@@ -149,7 +153,7 @@ func readNoteEditForm(w http.ResponseWriter, r *http.Request) (url.Values, int) 
 		return nil, http.StatusRequestEntityTooLarge
 	}
 	form, parseErr := url.ParseQuery(string(body))
-	if err != nil || parseErr != nil || len(form) != 3 || len(form["note"]) != 1 ||
+	if err != nil || parseErr != nil || len(form) != 3 || len(form[field]) != 1 ||
 		len(form["version"]) != 1 || len(form["form_token"]) != 1 {
 		return nil, http.StatusBadRequest
 	}
@@ -157,6 +161,10 @@ func readNoteEditForm(w http.ResponseWriter, r *http.Request) (url.Values, int) 
 }
 
 func writeNoteEditError(w http.ResponseWriter, err error) {
+	writeNoteMutationError(w, err, "note_edit_failed")
+}
+
+func writeNoteMutationError(w http.ResponseWriter, err error, failureCode string) {
 	switch {
 	case errors.Is(err, issues.ErrIssueUnavailable):
 		writeIssueError(w, http.StatusNotFound, "issue_unavailable")
@@ -169,6 +177,6 @@ func writeNoteEditError(w http.ResponseWriter, err error) {
 	case errors.Is(err, issues.ErrInvalidNote):
 		writeIssueError(w, http.StatusUnprocessableEntity, "invalid_note")
 	default:
-		writeIssueError(w, http.StatusInternalServerError, "note_edit_failed")
+		writeIssueError(w, http.StatusInternalServerError, failureCode)
 	}
 }

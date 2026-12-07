@@ -49,6 +49,7 @@ type Server struct {
 	attachmentReader     issues.AttachmentReader
 	noteCreate           *noteCreateHandler
 	noteEdit             *noteEditHandler
+	noteVisibility       *noteVisibilityHandler
 }
 
 func New(sessions *identity.Service, authority, origin string) *Server {
@@ -70,6 +71,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if issue, note, found := noteEditSegments(r.RequestURI); found {
 		s.editIssueNote(w, r, issue, note)
+		return
+	}
+	if issue, note, found := noteVisibilitySegments(r.RequestURI); found {
+		s.changeIssueNoteVisibility(w, r, issue, note)
 		return
 	}
 	if issue, attachment, found := attachmentContentSegments(r.RequestURI); found {

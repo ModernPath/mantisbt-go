@@ -78,7 +78,7 @@ def database_fixture(dsn):
             GRANT UPDATE (updated_at) ON issues TO {role};
             GRANT INSERT ON issue_notes, issue_note_activity, issue_note_receipts TO {role};
             GRANT INSERT ON issue_note_revisions TO {role};
-            GRANT UPDATE (note, version, edited_at) ON issue_notes TO {role};
+            GRANT UPDATE (note, visibility, version, edited_at) ON issue_notes TO {role};
             GRANT INSERT (actor_id, scope, filter), UPDATE (filter) ON workspace_working_filters TO {role};
             GRANT USAGE ON ALL SEQUENCES IN SCHEMA {schema} TO {role};
             INSERT INTO projects
