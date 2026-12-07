@@ -69,6 +69,9 @@ python3 tests/browser/attachment_journey.py remove
 python3 tests/browser/attachment_journey.py remove --break-expectation sibling-preservation
 python3 tests/browser/attachment_journey.py forms
 python3 tests/browser/attachment_journey.py forms --break-expectation ordinary-picker-attachment
+python3 tests/browser/issue_assignment_replay.py
+python3 tests/browser/issue_assignment_replay.py --break-expectation visible-handler
+python3 tests/browser/issue_assignment_replay.py --split-threshold
 
 python3 tests/browser/report_replay.py
 python3 tests/browser/report_replay.py --break-expectation summary

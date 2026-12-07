@@ -82,6 +82,9 @@ def read_results(scratch):
         ["tests/browser/attachment_journey.py", "remove", "--break-expectation", "sibling-preservation"],
         ["tests/browser/attachment_journey.py", "forms"],
         ["tests/browser/attachment_journey.py", "forms", "--break-expectation", "ordinary-picker-attachment"],
+        ["tests/browser/issue_assignment_replay.py"],
+        ["tests/browser/issue_assignment_replay.py", "--break-expectation", "visible-handler"],
+        ["tests/browser/issue_assignment_replay.py", "--split-threshold"],
     ):
         if sum(command["argv"] == required for command in browser) != 1:
             raise RuntimeError(f"Expected one successful runner receipt for {required!r}.")
