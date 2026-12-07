@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -319,6 +320,9 @@ func (b *compatibilityPredicate) custom(name string, value reporting.CustomValue
 		case 4:
 			predicate = "cf.epoch_date<>0 AND cf.epoch_date<" + b.bind(value.LastTimestamp)
 		case 6:
+			if value.FirstTimestamp == math.MaxInt64 {
+				return "FALSE"
+			}
 			predicate = "cf.epoch_date>" + b.bind(value.FirstTimestamp+1)
 		case 7:
 			predicate = "cf.epoch_date>=" + b.bind(value.FirstTimestamp)

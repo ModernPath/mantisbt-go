@@ -2,6 +2,7 @@ package web
 
 import (
 	"fmt"
+	"math"
 	"net/url"
 	"slices"
 	"strconv"
@@ -52,6 +53,8 @@ func TestCompatibilityCustomDateComponentBoundaries(t *testing.T) {
 			1, midnight + 1, []int{701, 702}},
 		{"after_explicit_boundary", 6, url.Values{"custom_field_94103_start_timestamp": {strconv.FormatInt(midnight, 10)}},
 			midnight, 2147483647, []int{704, 705, 706, 707, 708}},
+		{"after_maximum_boundary", 6, url.Values{"custom_field_94103_start_timestamp": {strconv.FormatInt(math.MaxInt64, 10)}},
+			math.MaxInt64, 2147483647, nil},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			fields := url.Values{
@@ -63,6 +66,8 @@ func TestCompatibilityCustomDateComponentBoundaries(t *testing.T) {
 			for name, value := range test.overrides {
 				fields[name] = value
 			}
+			temporary := db.search(t, db.session, "Custom date", "&"+fields.Encode())
+			db.results(t, temporary, db.session, test.rows...)
 			location := supplementalWorkingChoice(t, db, db.scope, fields)
 			if got := supplementalRows(t, db, location); !slices.Equal(got, test.rows) {
 				t.Errorf("Custom Date %s rows = %v; want %v", test.name, got, test.rows)
