@@ -19,6 +19,10 @@ type workspaceView struct {
 	Headers                             []string
 	Rows                                []workspaceRow
 	Details                             *issues.Details
+	NoteForm                            *noteCreateForm
+	NoteEditing                         bool
+	NoteVisibility                      bool
+	NoteDeletion                        bool
 	Refresh, First, Last, Total         int64
 	ProjectPickerURL                    string
 	CurrentURL, PreviousURL, NextURL    string

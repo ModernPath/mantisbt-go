@@ -22,7 +22,7 @@ import (
 //go:embed workspace.html
 var workspaceHTML string
 
-var workspaceTemplate = template.Must(template.New("workspace").Parse(workspaceHTML + protectedHistory + "</body></html>"))
+var workspaceTemplate = template.Must(template.New("workspace").Parse(workspaceHTML + protectedHistory + `{{template "attachment-picker-script" .}}</body></html>` + noteComposer + attachmentPickerTemplate))
 
 type WorkspaceFilterParser interface {
 	Parse(context.Context, map[string][]string, *reporting.Request) error
@@ -100,6 +100,24 @@ func (s *Server) workspace(w http.ResponseWriter, r *http.Request) {
 		name = profile.Username
 	}
 	view := workspaceViewFrom(queue, req, name, s.reports != nil, len(rawFields["issue"]) > 0)
+	view.NoteEditing = s.noteEdit != nil
+	view.NoteVisibility = s.noteVisibility != nil
+	view.NoteDeletion = s.noteDelete != nil
+	if view.Details != nil && view.Details.CanCreateNote && s.noteCreate != nil {
+		var err error
+		view.NoteForm, err = s.noteCreate.form(actorID, token, view.Details.ID)
+		if err != nil {
+			http.Error(w, "The note form is unavailable.", http.StatusInternalServerError)
+			return
+		}
+		view.NoteForm.AllowPrivate = view.Details.CanCreatePrivateNote
+		if reader, ok := s.noteCreate.service.(noteAttachmentPolicyReader); ok {
+			policy, err := reader.NoteAttachmentFormPolicy(r.Context(), actorID, view.Details.ID)
+			if err == nil {
+				view.NoteForm.Attachments = &policy
+			}
+		}
+	}
 	if s.compatibilityFilters != nil {
 		if req.Compatibility == nil {
 			req.Compatibility = queue.Compatibility

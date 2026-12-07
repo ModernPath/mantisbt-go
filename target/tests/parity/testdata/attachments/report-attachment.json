@@ -1,0 +1,22 @@
+{
+  "bytes": 49,
+  "drag_and_drop": {
+    "destination": "/view.php",
+    "download_http": 200,
+    "exact_bytes": true,
+    "history_actor": "demo_reporter",
+    "issue_level_attachment": true,
+    "upload_http": 302
+  },
+  "filename": "synthetic-report-attachment.txt",
+  "legacy_reference": "3c2f93d64fee9783154415b1aee99f733818601e",
+  "ordinary_input": {
+    "destination": "/view.php",
+    "download_http": 200,
+    "exact_bytes": true,
+    "history_actor": "demo_reporter",
+    "issue_level_attachment": true,
+    "upload_http": 302
+  },
+  "sha256": "538687862030ce3c09b83974f963bea40fb2b7d679ec3be48108fec1e6bd5c08"
+}

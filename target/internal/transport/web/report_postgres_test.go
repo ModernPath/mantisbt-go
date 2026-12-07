@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -25,6 +26,11 @@ type reportingDB struct {
 }
 
 func openReportingDB(t *testing.T) *reportingDB {
+	t.Helper()
+	return openReportingDBWithMigrationSetup(t, nil)
+}
+
+func openReportingDBWithMigrationSetup(t *testing.T, beforeMigration func(*reportingDB, string)) *reportingDB {
 	t.Helper()
 	dsn := os.Getenv("MANTIS_PILOT_PG_DSN")
 	if dsn == "" {
@@ -56,8 +62,15 @@ func openReportingDB(t *testing.T) *reportingDB {
 	db.exec(t, "CREATE SCHEMA "+db.schema)
 	t.Cleanup(func() { _, _ = admin.Exec(context.Background(), "DROP SCHEMA "+db.schema+" CASCADE") })
 	db.exec(t, "SET search_path TO "+db.schema)
-	for _, filename := range []string{"0001_issue_reporting.sql", "0002_projects.sql", "0003_project_reporting.sql", "0004_issue_read_policy.sql"} {
-		migration, err := os.ReadFile("../../../migrations/" + filename)
+	files, err := filepath.Glob("../../../migrations/*.sql")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("find fixture migrations: %v", err)
+	}
+	for _, filename := range files {
+		if beforeMigration != nil {
+			beforeMigration(db, filepath.Base(filename))
+		}
+		migration, err := os.ReadFile(filename)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -65,6 +78,8 @@ func openReportingDB(t *testing.T) *reportingDB {
 	}
 	db.exec(t, "GRANT USAGE ON SCHEMA "+db.schema+" TO "+db.role)
 	db.exec(t, "GRANT SELECT ON ALL TABLES IN SCHEMA "+db.schema+" TO "+db.role)
+	db.exec(t, "REVOKE SELECT ON issue_note_revisions FROM "+db.role)
+	db.exec(t, "REVOKE SELECT ON issue_attachment_source_aliases FROM "+db.role)
 	db.exec(t, "GRANT INSERT ON issues, issue_history, issue_submission_receipts TO "+db.role)
 	db.exec(t, "GRANT USAGE ON ALL SEQUENCES IN SCHEMA "+db.schema+" TO "+db.role)
 	cfg.ConnConfig.RuntimeParams["search_path"] = db.schema

@@ -17,7 +17,7 @@ import (
 	"mantisbtmodern.local/pilot/internal/issues"
 )
 
-const maxReportBytes = 3 << 20
+const maxReportBytes = issues.ReportAttachmentScalarBytes
 
 type reportHandler struct {
 	service *issues.Reporting
@@ -25,10 +25,11 @@ type reportHandler struct {
 }
 
 type reportView struct {
-	Project    issues.Project
-	Report     issues.Report
-	Token, Key string
-	Errors     []issues.FieldError
+	Project     issues.Project
+	Report      issues.Report
+	Token, Key  string
+	Errors      []issues.FieldError
+	Attachments *issues.AttachmentUploadPolicy
 }
 
 func (v reportView) MultilineSummary() bool {
@@ -39,8 +40,8 @@ func (v reportView) MultilineSummary() bool {
 var reportTemplate = template.Must(template.New("report").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Report issue · MantisBT</title></head>
 <body><main><h1>Report issue</h1><p>Project: {{.Project.Name}}</p>
-{{if .Errors}}<ul role="alert">{{range .Errors}}<li data-error-code="{{.Code}}">{{.Message}}</li>{{end}}</ul>{{end}}
-<form method="post" action="/workspace/issues">
+{{if .Errors}}<ul role="alert" tabindex="-1">{{range .Errors}}<li data-error-code="{{.Code}}">{{.Message}}</li>{{end}}</ul>{{end}}
+<form method="post" action="/workspace/issues"{{if .Attachments}} enctype="multipart/form-data"{{end}}>
 <input type="hidden" name="project" value="{{.Project.ID}}">
 <input type="hidden" name="form_token" value="{{.Token}}">
 <input type="hidden" name="submission_key" value="{{.Key}}">
@@ -56,8 +57,9 @@ var reportTemplate = template.Must(template.New("report").Parse(`<!doctype html>
 {{.Report.Steps}}</textarea>
 <label for="additional">Additional information</label><textarea id="additional" name="additional">
 {{.Report.Additional}}</textarea>
+{{template "attachment-picker" .Attachments}}
 <button type="submit">Submit issue</button>
-</form></main></body></html>`))
+</form></main>{{if .Attachments}}{{template "attachment-picker-script" .}}{{end}}</body></html>` + attachmentPickerTemplate))
 
 var reportRefusalTemplate = template.Must(template.New("report-refusal").Parse(`<!doctype html>
 <html lang="en"><title>Report issue · MantisBT</title><main><h1>Report issue</h1><p role="alert" data-error-code="{{.Code}}">{{.Message}}</p></main></html>`))
@@ -84,7 +86,7 @@ func (s *Server) report(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodGet && r.URL.EscapedPath() == "/workspace/issues/new":
 		s.reports.open(w, r, actor, session)
 	case r.Method == http.MethodPost && r.URL.EscapedPath() == "/workspace/issues":
-		s.reports.submit(w, r, actor, session)
+		s.reports.submit(w, r, actor, session, s.origin)
 	default:
 		if r.URL.EscapedPath() == "/workspace/issues/new" {
 			methodNotAllowed(w, "GET")
@@ -113,27 +115,27 @@ func (h *reportHandler) open(w http.ResponseWriter, r *http.Request, actor, sess
 	key := base64.RawURLEncoding.EncodeToString(nonce[:])
 	token := h.sign("form", actor, session, project.ID, "")
 	signature := h.sign("submission", actor, session, project.ID, key)
-	renderReport(w, http.StatusOK, reportView{Project: project, Token: token, Key: key + "." + signature})
+	h.show(w, r, actor, http.StatusOK, reportView{Project: project, Token: token, Key: key + "." + signature})
 }
 
-func (h *reportHandler) submit(w http.ResponseWriter, r *http.Request, actor, session string) {
-	media, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if err != nil || media != "application/x-www-form-urlencoded" ||
-		(len(params) != 0 && (len(params) != 1 || !strings.EqualFold(params["charset"], "UTF-8"))) {
-		reportRefusal(w, http.StatusUnsupportedMediaType, "unsupported_form", "Submit the issue report form.")
+func (h *reportHandler) submit(w http.ResponseWriter, r *http.Request, actor, session, origin string) {
+	form, attachments, status := readReportSubmission(w, r, origin)
+	switch status {
+	case 0:
+	case http.StatusUnsupportedMediaType:
+		reportRefusal(w, status, "unsupported_form", "Submit the issue report form.")
 		return
-	}
-	if r.Body == nil {
+	case http.StatusRequestEntityTooLarge:
+		reportRefusal(w, status, "report_too_large", "This report is too large to submit.")
+		return
+	case http.StatusForbidden:
+		reportRefusal(w, status, "invalid_origin", "Reopen the report form and try again.")
+		return
+	default:
 		badReport(w)
 		return
 	}
-	body, err := io.ReadAll(io.LimitReader(r.Body, maxReportBytes+1))
-	if len(body) > maxReportBytes {
-		reportRefusal(w, http.StatusRequestEntityTooLarge, "report_too_large", "This report is too large to submit.")
-		return
-	}
-	form, parseErr := url.ParseQuery(string(body))
-	if err != nil || parseErr != nil || r.URL.RawQuery != "" || r.URL.ForceQuery || !reportFields(form) ||
+	if r.URL.RawQuery != "" || r.URL.ForceQuery || !reportFields(form) ||
 		!issues.ValidID(form.Get("project")) || (form.Get("category") != "" && !issues.ValidID(form.Get("category"))) {
 		badReport(w)
 		return
@@ -148,20 +150,62 @@ func (h *reportHandler) submit(w http.ResponseWriter, r *http.Request, actor, se
 		return
 	}
 	report := issues.Report{Project: projectID, Category: form.Get("category"), Summary: form.Get("summary"),
-		Description: form.Get("description"), Steps: form.Get("steps"), Additional: form.Get("additional")}
+		Description: form.Get("description"), Steps: form.Get("steps"), Additional: form.Get("additional"),
+		Attachments: attachments}
 	id, project, invalid, err := h.service.Submit(r.Context(), actor, key, report)
+	view := reportView{Project: project, Report: report, Token: form.Get("form_token"), Key: form.Get("submission_key"), Errors: invalid}
+	switch {
+	case errors.Is(err, issues.ErrInvalidAttachmentUpload):
+		view.Errors = []issues.FieldError{{Field: "files", Code: "invalid_attachments", Message: "One or more attachments are not allowed. Choose files again."}}
+		h.show(w, r, actor, http.StatusUnprocessableEntity, view)
+	case errors.Is(err, issues.ErrAttachmentUploadTooLarge):
+		view.Errors = []issues.FieldError{{Field: "files", Code: "attachments_too_large", Message: "The files exceed the attachment limits. Choose files again."}}
+		h.show(w, r, actor, http.StatusRequestEntityTooLarge, view)
+	case err != nil:
+		reportFailure(w, err)
+	case len(invalid) != 0:
+		h.show(w, r, actor, http.StatusUnprocessableEntity, view)
+	default:
+		location := workspacePath + "?project=" + url.QueryEscape(projectID) + "&issue=" + url.QueryEscape(id)
+		http.Redirect(w, r, location, http.StatusSeeOther)
+	}
+}
+
+func readReportSubmission(w http.ResponseWriter, r *http.Request, origin string) (url.Values, issues.ParentAttachmentBatch, int) {
+	var batch issues.ParentAttachmentBatch
+	media, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err == nil && media == "multipart/form-data" {
+		if origins := r.Header.Values("Origin"); len(origins) != 1 || origins[0] != origin {
+			return nil, batch, http.StatusForbidden
+		}
+		return readParentAttachmentMultipart(w, r, maxReportBytes, issues.ReportAttachmentScalarParts)
+	}
+	if err != nil || media != "application/x-www-form-urlencoded" ||
+		(len(params) != 0 && (len(params) != 1 || !strings.EqualFold(params["charset"], "UTF-8"))) {
+		return nil, batch, http.StatusUnsupportedMediaType
+	}
+	if r.Body == nil {
+		return nil, batch, http.StatusBadRequest
+	}
+	body, err := io.ReadAll(io.LimitReader(r.Body, maxReportBytes+1))
+	if len(body) > maxReportBytes {
+		return nil, batch, http.StatusRequestEntityTooLarge
+	}
+	form, parseErr := url.ParseQuery(string(body))
+	if err != nil || parseErr != nil {
+		return nil, batch, http.StatusBadRequest
+	}
+	return form, batch, 0
+}
+
+func (h *reportHandler) show(w http.ResponseWriter, r *http.Request, actor string, status int, view reportView) {
+	policy, err := h.service.AttachmentPolicy(r.Context(), actor, view.Project.ID)
 	if err != nil {
 		reportFailure(w, err)
 		return
 	}
-	if len(invalid) != 0 {
-		renderReport(w, http.StatusUnprocessableEntity, reportView{
-			Project: project, Report: report, Token: form.Get("form_token"), Key: form.Get("submission_key"), Errors: invalid,
-		})
-		return
-	}
-	location := workspacePath + "?project=" + url.QueryEscape(projectID) + "&issue=" + url.QueryEscape(id)
-	http.Redirect(w, r, location, http.StatusSeeOther)
+	view.Attachments = policy
+	renderReport(w, status, view)
 }
 
 func reportFields(form url.Values) bool {
@@ -205,6 +249,8 @@ func reportFailure(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, issues.ErrProjectUnavailable):
 		reportRefusal(w, http.StatusForbidden, "report_forbidden", "You cannot report an issue in this project.")
+	case errors.Is(err, issues.ErrAttachmentUploadForbidden):
+		reportRefusal(w, http.StatusForbidden, "attachments_forbidden", "You cannot attach files in this project.")
 	case errors.Is(err, issues.ErrSubmissionConflict):
 		reportRefusal(w, http.StatusConflict, "submission_conflict", "This form was already submitted. Open a new report.")
 	default:

@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"mantisbtmodern.local/pilot/internal/identity"
+	"mantisbtmodern.local/pilot/internal/issues"
 	"mantisbtmodern.local/pilot/internal/projects"
 	"mantisbtmodern.local/pilot/internal/reporting"
 )
@@ -45,6 +46,13 @@ type Server struct {
 	compatibilityFilters *compatibilityEndpoints
 	navigation           issueNavigation
 	issueDetails         IssueDetailsReader
+	attachmentReader     issues.AttachmentReader
+	attachmentUpload     *attachmentUploadHandler
+	attachmentRemoval    *attachmentRemovalHandler
+	noteCreate           *noteCreateHandler
+	noteEdit             *noteEditHandler
+	noteVisibility       *noteVisibilityHandler
+	noteDelete           *noteDeleteHandler
 }
 
 func New(sessions *identity.Service, authority, origin string) *Server {
@@ -58,6 +66,34 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if r.TLS == nil || r.Host != s.authority {
 		http.Error(w, "Invalid request authority.", http.StatusBadRequest)
+		return
+	}
+	if rawID, found := noteCreateSegment(r.RequestURI); found {
+		s.createIssueNote(w, r, rawID)
+		return
+	}
+	if issue, note, found := noteEditSegments(r.RequestURI); found {
+		s.editIssueNote(w, r, issue, note)
+		return
+	}
+	if issue, note, found := noteVisibilitySegments(r.RequestURI); found {
+		s.changeIssueNoteVisibility(w, r, issue, note)
+		return
+	}
+	if issue, note, found := noteDeleteSegments(r.RequestURI); found {
+		s.deleteIssueNote(w, r, issue, note)
+		return
+	}
+	if issue, found := attachmentUploadSegment(r.RequestURI); found {
+		s.uploadIssueAttachments(w, r, issue)
+		return
+	}
+	if issue, attachment, found := attachmentContentSegments(r.RequestURI); found {
+		s.attachmentContent(w, r, issue, attachment)
+		return
+	}
+	if issue, file, action, found := attachmentRemovalSegments(r.RequestURI); found {
+		s.removeIssueAttachment(w, r, issue, file, action)
 		return
 	}
 	if rawID, found := issueDetailSegment(r.RequestURI); found {

@@ -1,0 +1,37 @@
+{
+  "legacy_reference": "3c2f93d64fee9783154415b1aee99f733818601e",
+  "requirements": {
+    "UR-169-0": {
+      "capture_case": "cca323fe-83ca-4a95-aaef-52ef28069bd1",
+      "capture_result": "65a6afea-a862-4056-abec-afdcb076efa3",
+      "sha256": {
+        "attachment-read.json": "878dd785726c4e4478566c65952ece60d789db9aa8f23e10f8bda59a6568970b",
+        "linked-attachment.json": "bfbd4a661ef09c9bc087fc63ea806c9178d2dea34ee7691b15a442143d9921fe"
+      }
+    },
+    "UR-168-0": {
+      "capture_case": "b6656530-a08c-4204-b121-ce2593f5dab5",
+      "capture_result": "8186024a-c646-48bb-b38f-dd8c12e2232f",
+      "sha256": {
+        "attachment-write.json": "7c27ecfb916a5af63fcf86fbcb0a8721880d83fed003298529d910b5d6d14bd3"
+      }
+    },
+    "UR-170-0": {
+      "capture_case": "e9ec4b99-5eda-4952-bd5a-4534164d3e02",
+      "capture_result": "cb7c8872-392d-42e2-ac77-0ca20a9d18ea",
+      "sha256": {
+        "attachment-delete.json": "7931c0021f0ae9a36fd5ff4b8e9c37d2fae0806a89334cc38df236df8713aa46",
+        "independent-file-removal.json": "ba382f7126abefd2e2ade31eb9b6c7debad06b95c9f2e8de72ef93c8a7aa4098"
+      }
+    },
+    "UR-257-0": {
+      "capture_case": "b5a83d86-fe31-4e18-8a4d-b38d4d2591f4",
+      "capture_result": "3810d9ed-0726-47ea-b28d-5d12952d3c72",
+      "sha256": {
+        "report-attachment.json": "0d977add70d23edeb3866cab6d86d4cd69f0361b65d059eea32f7a978d412e44",
+        "upload-widget.json": "097b1dbc7cf7ef41e2a74ed541ec7b7c762113b24cf3c094caf1ff79688c4c3f",
+        "linked-attachment.json": "bfbd4a661ef09c9bc087fc63ea806c9178d2dea34ee7691b15a442143d9921fe"
+      }
+    }
+  }
+}
