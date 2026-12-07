@@ -12,8 +12,9 @@ import tempfile
 
 GO_WRAPPER = """#!/usr/bin/env bash
 set -euo pipefail
-if [[ $# -eq 4 && "$1" == test && "$2" == -race && "$3" == -count=1 && "$4" == ./... ]]; then
-    "$PILOT_EVIDENCE_GO" test -json -race -count=1 ./... | tee "$PILOT_EVIDENCE_RUN/go.jsonl"
+if [[ $# -eq 5 && "$1" == test && "$2" == -race && "$3" == -count=1 && "$4" == -timeout=20m && "$5" == ./... ]]; then
+    shift
+    "$PILOT_EVIDENCE_GO" test -json "$@" | tee "$PILOT_EVIDENCE_RUN/go.jsonl"
     exit
 fi
 exec "$PILOT_EVIDENCE_GO" "$@"

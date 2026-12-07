@@ -30,12 +30,18 @@ type migrationFixture struct {
 	quotedSchema string
 }
 
-func newMigrationFixture(t *testing.T) migrationFixture {
+func migrationTestDSN(t *testing.T) string {
 	t.Helper()
 	dsn := os.Getenv("MANTIS_PILOT_PG_DSN")
 	if dsn == "" {
 		t.Skip("requires MANTIS_PILOT_PG_DSN pointing to disposable PostgreSQL")
 	}
+	return dsn
+}
+
+func newMigrationFixture(t *testing.T) migrationFixture {
+	t.Helper()
+	dsn := migrationTestDSN(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	t.Cleanup(cancel)
 	admin, err := pgx.Connect(ctx, dsn)
@@ -118,7 +124,9 @@ func (f migrationFixture) ownerConnection(t *testing.T) *pgx.Conn {
 func buildMigrationArtifact(t *testing.T) string {
 	t.Helper()
 	binary := filepath.Join(t.TempDir(), "mantis")
-	command := exec.Command("go", "build", "-o", binary, "./cmd/mantis")
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	command := exec.CommandContext(ctx, "go", "build", "-o", binary, "./cmd/mantis")
 	command.Dir = "../.."
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("build deployment artifact: %v\n%s", err, output)
@@ -127,8 +135,10 @@ func buildMigrationArtifact(t *testing.T) string {
 }
 
 func TestPackagedMigrationFreshInstall(t *testing.T) {
-	f := newMigrationFixture(t)
+	migrationTestDSN(t)
+	// The fixture deadline measures database work, including the two CLI calls.
 	binary := buildMigrationArtifact(t)
+	f := newMigrationFixture(t)
 	invoke := func(mode string) migrationReport {
 		t.Helper()
 		command := exec.CommandContext(f.ctx, binary, "migrate", mode)
