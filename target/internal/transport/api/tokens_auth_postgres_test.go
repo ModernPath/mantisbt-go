@@ -69,7 +69,7 @@ func TestNativeAuthenticationKeepsTransportChecks(t *testing.T) {
 	f := openTokenFixture(t)
 	value, _ := f.seed(t, ownerID, "presenting", []string{p1}, allOperations, nil)
 	before := f.fullSnapshot(t)
-	// SR-348-0 c:c2d28d16 a Bearer request without TLS or for a foreign authority is refused with 400 and no-store, before the token is read, and changes nothing.
+	// Epic 965 build note N5 (transport checks, not a criterion clause): a Bearer request without TLS or for a foreign authority is refused with 400 and no-store, before the token is read, and changes nothing.
 	for label, change := range map[string]func(*http.Request){
 		"without TLS":       func(r *http.Request) { r.TLS = nil },
 		"foreign host":      func(r *http.Request) { r.Host = "attacker.test:8443" },
@@ -93,7 +93,7 @@ func TestNativeAuthenticationKeepsTransportChecks(t *testing.T) {
 	if f.fullSnapshot(t) != before {
 		t.Fatal("a request refused by the transport checks changed a token")
 	}
-	// SR-348-0 c:c2d28d16 an unauthenticated refusal and a handled request are no-store too.
+	// Epic 965 build note N5: an unauthenticated refusal and a handled request are no-store too.
 	for label, w := range map[string]*httptest.ResponseRecorder{
 		"unauthenticated": f.native(http.MethodPost, nativeCreate, "", `{"name":"refused"}`, nil),
 		"valid":           f.bearer(http.MethodPost, nativeCreate, value, `{"name":"over TLS"}`),
