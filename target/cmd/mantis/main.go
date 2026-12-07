@@ -151,6 +151,9 @@ func main() {
 		if err := handler.AttachCompatibilityFilters(filterConfig, queuestore.FilterStore{Pool: pool, AuthorizeProject: queueAccess.Project}, queue); err != nil {
 			log.Fatal("could not initialize compatibility filters")
 		}
+		if err := handler.AttachNamedViews(queuestore.FilterStore{Pool: pool, AuthorizeProject: queueAccess.Project}); err != nil {
+			log.Fatal("could not initialize named views")
+		}
 		if err := handler.AttachReporting(issues.NewReporting(app.ReportingProjects{Reader: reader}, reportstore.New(pool))); err != nil {
 			log.Fatal("could not initialize report form")
 		}

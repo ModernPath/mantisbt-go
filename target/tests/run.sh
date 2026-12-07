@@ -86,3 +86,4 @@ for queue_case in presentation advanced; do
 done
 
 python3 tests/browser/sprint2_chrome.py
+python3 tests/browser/sprint2_all_chrome.py
