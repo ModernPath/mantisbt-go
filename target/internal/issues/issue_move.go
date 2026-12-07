@@ -1,12 +1,66 @@
 package issues
 
 import (
+	"context"
 	"errors"
 
 	"mantisbtmodern.local/pilot/internal/projects"
 )
 
-var ErrIssueMoveMapping = errors.New("issue move destination mapping unavailable")
+var (
+	ErrInvalidIssueMove     = errors.New("invalid issue move")
+	ErrIssueMoveForbidden   = errors.New("issue move forbidden")
+	ErrIssueMoveStale       = errors.New("issue move revision no longer current")
+	ErrIssueMoveMapping     = errors.New("issue move destination mapping unavailable")
+	ErrIssueMoveUnavailable = errors.New("issue move capability unavailable")
+)
+
+type IssueMoveDraft struct {
+	IssueID, DestinationID string
+	Revision               int64
+	Note                   *string
+}
+
+func (draft IssueMoveDraft) Normalize() (IssueMoveDraft, error) {
+	if !ValidID(draft.IssueID) || !ValidID(draft.DestinationID) || draft.Revision < 1 {
+		return IssueMoveDraft{}, ErrInvalidIssueMove
+	}
+	if draft.Note != nil {
+		note, valid := normalizedNoteBody(*draft.Note)
+		if !valid {
+			return IssueMoveDraft{}, ErrInvalidNote
+		}
+		draft.Note = &note
+	}
+	return draft, nil
+}
+
+// IssueMoveResult is empty when a committed move leaves the caller unable to
+// read the moved issue in its destination.
+type IssueMoveResult struct {
+	IssueID, ProjectID string
+	Revision           int64
+}
+
+type IssueMover interface {
+	MoveIssue(ctx context.Context, actor string, draft IssueMoveDraft) (IssueMoveResult, error)
+}
+
+// IssueMoveScope contains authoritative source values under the caller's
+// locks. The destination policy never takes a mapping from the request.
+type IssueMoveScope struct {
+	IssueID, SourceProjectID, DestinationProjectID string
+	Current                                        IssueMoveState
+}
+
+// IssueMovePolicies supplies Projects decisions under the same authorization
+// guards as the write. A destination decision requires current project
+// discoverability, enablement and report admission even if issue read would be
+// refused; category, version and typed-field mappings must also be verified.
+type IssueMovePolicies interface {
+	IssueMoveThreshold(ctx context.Context, query projects.Query, sourceProjectID string) (projects.Role, error)
+	IssueMoveDestination(ctx context.Context, query projects.Query, actor string, scope IssueMoveScope) (IssueMoveDestination, error)
+}
 
 type IssueMoveVersions struct {
 	Version, FixedIn, Target string
