@@ -1,0 +1,51 @@
+{
+  "reference": "3c2f93d64fee9783154415b1aee99f733818601e",
+  "capture": {
+    "inputs": {
+      "project": "Test Project",
+      "category": "Web application",
+      "summary": "Search returns no results after switching projects",
+      "description": "The issue list is empty after switching back to Test Project.",
+      "steps_to_reproduce": "1. Open View Issues.\n2. Switch projects.\n3. Switch back to Test Project.",
+      "additional_info": "Synthetic report for the MantisBT modernization webinar."
+    },
+    "http": {
+      "method": "POST",
+      "path": "/bug_report.php",
+      "status": 302,
+      "redirect": "/view.php?id=1",
+      "view": "/view.php?id=1"
+    },
+    "visible_fields": {
+      "summary": true,
+      "description": true,
+      "steps_to_reproduce": true,
+      "additional_info": true
+    },
+    "stored": {
+      "issue_id": 1,
+      "project": "Test Project",
+      "reporter": "demo_reporter",
+      "category": "Web application",
+      "summary": "Search returns no results after switching projects",
+      "description": "The issue list is empty after switching back to Test Project.",
+      "steps_to_reproduce": "1. Open View Issues.\r\n2. Switch projects.\r\n3. Switch back to Test Project.",
+      "additional_info": "Synthetic report for the MantisBT modernization webinar.",
+      "status": 10,
+      "resolution": 10,
+      "view_state": 10,
+      "date_submitted": "<runtime timestamp>",
+      "last_updated": "<runtime timestamp>",
+      "history_rows": 1
+    },
+    "issue_count": {
+      "before": 0,
+      "after": 1
+    }
+  },
+  "creation_history": {
+    "type": 1,
+    "actor": "demo_reporter",
+    "reporter_attributed": true
+  }
+}

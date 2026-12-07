@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ $# -gt 1 || ( $# -eq 1 && "$1" != "--demo" ) ]]; then
+  printf '%s\n' 'Usage: tests/run.sh [--demo]' >&2
+  exit 2
+fi
+
+target_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$target_dir"
+
+database_container=''
+cleanup() {
+  if [[ -n "$database_container" ]]; then
+    docker stop "$database_container" >/dev/null
+  fi
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+database_container="$(docker run --rm --detach \
+  --env POSTGRES_HOST_AUTH_METHOD=trust \
+  --publish 127.0.0.1::5432 postgres:16-alpine)"
+database_address="$(docker port "$database_container" 5432/tcp)"
+if [[ ! "$database_address" =~ ^127\.0\.0\.1:[0-9]+$ ]]; then
+  printf '%s\n' 'Expected a loopback PostgreSQL port.' >&2
+  exit 1
+fi
+export MANTIS_PILOT_PG_DSN="postgresql://postgres@$database_address/postgres?sslmode=disable"
+export PYTHONDONTWRITEBYTECODE=1
+
+for ((attempt = 0; attempt < 30; attempt++)); do
+  if pg_isready --quiet --timeout=1 --dbname="$MANTIS_PILOT_PG_DSN"; then
+    break
+  fi
+  sleep 1
+done
+if ! pg_isready --quiet --timeout=1 --dbname="$MANTIS_PILOT_PG_DSN"; then
+  printf '%s\n' 'The disposable PostgreSQL fixture did not start.' >&2
+  exit 1
+fi
+
+if [[ "${1:-}" == "--demo" ]]; then
+  python3 tests/browser/demo.py
+  exit
+fi
+
+go test -race -count=1 ./...
+go vet ./...
+python3 tests/browser/projects.py
+MANTIS_PILOT_QUEUE_FILTER_INTEGRATED=1 python3 tests/browser/workspace_queue.py
+python3 tests/browser/workspace_compatibility.py
+
+python3 tests/browser/report_replay.py
+python3 tests/browser/report_replay.py --break-expectation summary
+python3 tests/browser/report_replay.py --break-expectation visibility
+
+for queue_case in ordinary-ur ordinary-sr; do
+  python3 tests/browser/workspace_queue_replay.py "$queue_case"
+  python3 tests/browser/workspace_queue_break.py "$queue_case"
+done
+
+for queue_case in presentation advanced; do
+  python3 tests/browser/workspace_compat_replay.py "$queue_case"
+  python3 tests/browser/workspace_compat_break.py "$queue_case"
+done

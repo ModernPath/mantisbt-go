@@ -5,3 +5,61 @@ The [target architecture draft](../README.md#architecture) proposes one Go appli
 Open the [interactive HTML prototype](prototype/index.html) in a browser. Start on MAN-142, choose **Review with AI**, inspect MAN-137, then choose **Link duplicate** and check Activity. You can also report a new issue, search existing ones, and change an issue's status. The prototype uses synthetic issues, browser-local state, and simulated AI. Use **Reset demo** to restore the initial fixture before a walkthrough.
 
 The [API and services plan](../README.md#domain-mapping) maps each prototype interaction to its Go service and proposed HTTP contract.
+
+## Go pilot workspace
+
+From this directory, run `go test ./...`. The HTTPS workspace accepts a local
+certificate, private key, and a JSON file of synthetic accounts:
+
+```sh
+go run ./cmd/mantis -listen 127.0.0.1:8443 -authority localhost:8443 \
+  -tls-cert /path/to/local.crt -tls-key /path/to/local.key \
+  -accounts /path/to/synthetic-accounts.json
+```
+
+Open `https://localhost:8443/workspace/sign-in`. The accounts file is an array
+with `id`, `username`, optional `display_name`, `bcrypt` and `enabled` fields.
+Use disposable accounts with bcrypt cost 12. Generate the certificate and
+verification material outside the repository. The pilot stores sessions in
+memory and expires them after eight hours.
+
+For project selection and reporting, initialize a disposable PostgreSQL 16
+database with the SQL files in [migrations](migrations) in filename order.
+Use the migration role to load synthetic projects, memberships and categories,
+including an initial status, resolution and visibility for each reporting
+project. Set `MANTIS_PILOT_DATABASE_URL` to the runtime role's connection
+string. That role needs schema usage and table reads, inserts for
+`issues`, `issue_history` and `issue_submission_receipts`, and usage of the
+issue history identity sequence. For working filters, grant INSERT on
+`workspace_working_filters(actor_id, scope, filter)` and UPDATE on its
+`filter` column. Apply schema and fixture changes under a separate role.
+Seed a verified actor's base role or owning-project membership role for the
+compatibility policy. The defaults are Reporter (25) for persistent or saved
+filters, Developer (55) to read another user's private note, and Manager (70)
+for summary.
+
+`MANTIS_PILOT_COMPAT_PAGE_SIZE` selects the configured compatibility page
+size and defaults to 20. Use 0 for all results. `MANTIS_PILOT_COMPAT_STICKY`
+enables sticky-first ordering. `MANTIS_PILOT_COMPAT_TAG_SEPARATOR`
+sets the tag separator for compatibility filters and defaults to a comma.
+The ordinary workspace keeps its fixed page size and uses URL-owned text
+and status filters.
+Set `MANTIS_PILOT_TYPED_FILTER_FIXTURE=true` only for the synthetic
+registered-filter comparison. In that fixture the registered defaults apply
+to the compatibility queue. The regular workspace needs no typed-probe setting.
+
+Run the PostgreSQL tests with `MANTIS_PILOT_PG_DSN` pointing to an isolated
+loopback fixture with schema and temporary role creation privileges.
+
+Run `MANTIS_PILOT_BROWSER_CHANNEL=chrome ./tests/run.sh` for the integrated
+local suite. It starts PostgreSQL 16 on loopback, runs Go race checks and
+vet, and exercises the production HTTPS binary in Chrome. The browser
+journeys cover project selection, membership revocation, issue report and
+readback, queue navigation, filters and the linked comparison breaks.
+[Browser test setup](tests/browser/README.md)
+
+For a live synthetic walkthrough, run `./tests/run.sh --demo`. It prints the
+loopback HTTPS URL and a new disposable login. Choose **Public Intake** and
+report an issue. The workspace opens the saved report on page two, beyond
+twenty older sticky issues. Stop the process with Ctrl-C to remove the
+demo database.

@@ -1,0 +1,309 @@
+{
+  "browser_observations": [
+    {
+      "case": "initial working defaults",
+      "fields": {
+        "hide_status": -2,
+        "project_id": 1
+      },
+      "mode": "fresh working filter",
+      "visible_issue_ids": [
+        701,
+        702,
+        703,
+        707,
+        708,
+        709,
+        710,
+        711
+      ]
+    },
+    {
+      "case": "temporary date flags omitted",
+      "fields": {
+        "hide_status": -2,
+        "project_id": 1
+      },
+      "mode": "temporary search",
+      "visible_issue_ids": [
+        701,
+        702,
+        703,
+        707,
+        708,
+        709,
+        710,
+        711
+      ]
+    },
+    {
+      "case": "temporary submitted single day",
+      "fields": {
+        "end_day": 15,
+        "end_month": 1,
+        "end_year": 2025,
+        "filter_by_date": 1,
+        "hide_status": -2,
+        "project_id": 1,
+        "start_day": 15,
+        "start_month": 1,
+        "start_year": 2025
+      },
+      "mode": "temporary search",
+      "visible_issue_ids": [
+        701,
+        702,
+        707,
+        711
+      ]
+    },
+    {
+      "case": "temporary last updated single day",
+      "fields": {
+        "filter_by_last_updated_date": 1,
+        "hide_status": -2,
+        "last_updated_end_day": 15,
+        "last_updated_end_month": 1,
+        "last_updated_end_year": 2025,
+        "last_updated_start_day": 15,
+        "last_updated_start_month": 1,
+        "last_updated_start_year": 2025,
+        "project_id": 1
+      },
+      "mode": "temporary search",
+      "visible_issue_ids": [
+        703,
+        707,
+        708,
+        711
+      ]
+    },
+    {
+      "case": "temporary both single-day fields",
+      "fields": {
+        "end_day": 15,
+        "end_month": 1,
+        "end_year": 2025,
+        "filter_by_date": 1,
+        "filter_by_last_updated_date": 1,
+        "hide_status": -2,
+        "last_updated_end_day": 15,
+        "last_updated_end_month": 1,
+        "last_updated_end_year": 2025,
+        "last_updated_start_day": 15,
+        "last_updated_start_month": 1,
+        "last_updated_start_year": 2025,
+        "project_id": 1,
+        "start_day": 15,
+        "start_month": 1,
+        "start_year": 2025
+      },
+      "mode": "temporary search",
+      "visible_issue_ids": [
+        707,
+        711
+      ]
+    },
+    {
+      "case": "temporary Match All",
+      "fields": {
+        "category_id": "Date probe category",
+        "end_day": 15,
+        "end_month": 1,
+        "end_year": 2025,
+        "filter_by_date": 1,
+        "hide_status": -2,
+        "project_id": 1,
+        "start_day": 15,
+        "start_month": 1,
+        "start_year": 2025,
+        "status": 10
+      },
+      "mode": "temporary search",
+      "visible_issue_ids": [
+        711
+      ]
+    },
+    {
+      "case": "temporary Match Any",
+      "fields": {
+        "category_id": "Date probe category",
+        "end_day": 15,
+        "end_month": 1,
+        "end_year": 2025,
+        "filter_by_date": 1,
+        "hide_status": -2,
+        "match_type": 1,
+        "project_id": 1,
+        "start_day": 15,
+        "start_month": 1,
+        "start_year": 2025,
+        "status": 10
+      },
+      "mode": "temporary search",
+      "visible_issue_ids": [
+        701,
+        702,
+        711
+      ]
+    },
+    {
+      "case": "temporary Match Any with all projects",
+      "fields": {
+        "category_id": "Date probe category",
+        "end_day": 15,
+        "end_month": 1,
+        "end_year": 2025,
+        "filter_by_date": 1,
+        "hide_status": -2,
+        "match_type": 1,
+        "project_id": 0,
+        "start_day": 15,
+        "start_month": 1,
+        "start_year": 2025,
+        "status": 10
+      },
+      "mode": "temporary search",
+      "visible_issue_ids": [
+        701,
+        702,
+        705,
+        711
+      ]
+    },
+    {
+      "case": "working submitted single day",
+      "fields": {
+        "end_day": 15,
+        "end_month": 1,
+        "end_year": 2025,
+        "filter_by_date": 1,
+        "hide_status": -2,
+        "project_id": 1,
+        "start_day": 15,
+        "start_month": 1,
+        "start_year": 2025
+      },
+      "mode": "fresh working filter",
+      "visible_issue_ids": [
+        701,
+        702,
+        707,
+        711
+      ]
+    },
+    {
+      "case": "working last updated single day",
+      "fields": {
+        "filter_by_last_updated_date": 1,
+        "hide_status": -2,
+        "last_updated_end_day": 15,
+        "last_updated_end_month": 1,
+        "last_updated_end_year": 2025,
+        "last_updated_start_day": 15,
+        "last_updated_start_month": 1,
+        "last_updated_start_year": 2025,
+        "project_id": 1
+      },
+      "mode": "fresh working filter",
+      "visible_issue_ids": [
+        703,
+        707,
+        708,
+        711
+      ]
+    },
+    {
+      "case": "working Match Any",
+      "fields": {
+        "category_id": "Date probe category",
+        "end_day": 15,
+        "end_month": 1,
+        "end_year": 2025,
+        "filter_by_date": 1,
+        "hide_status": -2,
+        "match_type": 1,
+        "project_id": 1,
+        "start_day": 15,
+        "start_month": 1,
+        "start_year": 2025,
+        "status": 10
+      },
+      "mode": "fresh working filter",
+      "visible_issue_ids": [
+        701,
+        702,
+        711
+      ]
+    }
+  ],
+  "fixture_times": {
+    "matching_other_public_project": 705,
+    "matching_private_other_reporter": 704,
+    "matching_unavailable_project": 706,
+    "submitted_end": 702,
+    "submitted_one_second_after": 710,
+    "submitted_one_second_before": 703,
+    "submitted_start": 701,
+    "updated_end": 708,
+    "updated_one_second_after": 701,
+    "updated_one_second_before": 709,
+    "updated_start": 703
+  },
+  "fixture_timezone": "UTC",
+  "legacy_reference": "3c2f93d64fee9783154415b1aee99f733818601e",
+  "normalized_working_fields": {
+    "initial working defaults": {
+      "filter_by_date": false,
+      "filter_by_last_updated_date": false,
+      "match_type": 0,
+      "project_id": [
+        1
+      ]
+    },
+    "working Match Any": {
+      "category_id": [
+        "Date probe category"
+      ],
+      "filter_by_date": true,
+      "filter_by_last_updated_date": false,
+      "match_type": 1,
+      "project_id": [
+        1
+      ],
+      "status": [
+        10
+      ]
+    },
+    "working last updated single day": {
+      "filter_by_date": false,
+      "filter_by_last_updated_date": true,
+      "last_updated_end_day": 15,
+      "last_updated_end_month": 1,
+      "last_updated_end_year": 2025,
+      "last_updated_start_day": 15,
+      "last_updated_start_month": 1,
+      "last_updated_start_year": 2025,
+      "match_type": 0,
+      "project_id": [
+        1
+      ]
+    },
+    "working submitted single day": {
+      "end_day": 15,
+      "end_month": 1,
+      "end_year": 2025,
+      "filter_by_date": true,
+      "filter_by_last_updated_date": false,
+      "match_type": 0,
+      "project_id": [
+        1
+      ],
+      "start_day": 15,
+      "start_month": 1,
+      "start_year": 2025
+    }
+  },
+  "selected_day": "2025-01-15",
+  "temporary_searches_left_working_row_unchanged": true
+}

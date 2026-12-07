@@ -1,0 +1,271 @@
+{
+  "legacy_reference": "3c2f93d64fee9783154415b1aee99f733818601e",
+  "issue_relationships": {
+    "reported": 701,
+    "assigned": 702,
+    "monitored": 703,
+    "unrelated": 707
+  },
+  "visibility_modes": {
+    "unrestricted_control": {
+      "queue": {
+        "issue_ids": [
+          701,
+          702,
+          703,
+          707
+        ],
+        "range": [
+          1,
+          4
+        ],
+        "total": 4
+      },
+      "searches": {
+        "matrix": {
+          "issue_ids": [
+            701,
+            702,
+            703,
+            707
+          ],
+          "range": [
+            1,
+            4
+          ],
+          "total": 4
+        },
+        "reported": {
+          "issue_ids": [
+            701
+          ],
+          "range": [
+            1,
+            1
+          ],
+          "total": 1
+        },
+        "assigned": {
+          "issue_ids": [
+            702
+          ],
+          "range": [
+            1,
+            1
+          ],
+          "total": 1
+        },
+        "monitored": {
+          "issue_ids": [
+            703
+          ],
+          "range": [
+            1,
+            1
+          ],
+          "total": 1
+        },
+        "unrelated": {
+          "issue_ids": [
+            707
+          ],
+          "range": [
+            1,
+            1
+          ],
+          "total": 1
+        }
+      },
+      "direct": {
+        "reported": {
+          "status": 200,
+          "details_rendered": true,
+          "previous_summary_in_recent_navigation": true
+        },
+        "assigned": {
+          "status": 200,
+          "details_rendered": true,
+          "previous_summary_in_recent_navigation": true
+        },
+        "monitored": {
+          "status": 200,
+          "details_rendered": true,
+          "previous_summary_in_recent_navigation": true
+        },
+        "unrelated": {
+          "status": 200,
+          "details_rendered": true,
+          "previous_summary_in_recent_navigation": true
+        }
+      }
+    },
+    "project_threshold": {
+      "queue": {
+        "issue_ids": [
+          701,
+          702,
+          703
+        ],
+        "range": [
+          1,
+          3
+        ],
+        "total": 3
+      },
+      "searches": {
+        "matrix": {
+          "issue_ids": [
+            701,
+            702,
+            703
+          ],
+          "range": [
+            1,
+            3
+          ],
+          "total": 3
+        },
+        "reported": {
+          "issue_ids": [
+            701
+          ],
+          "range": [
+            1,
+            1
+          ],
+          "total": 1
+        },
+        "assigned": {
+          "issue_ids": [
+            702
+          ],
+          "range": [
+            1,
+            1
+          ],
+          "total": 1
+        },
+        "monitored": {
+          "issue_ids": [
+            703
+          ],
+          "range": [
+            1,
+            1
+          ],
+          "total": 1
+        },
+        "unrelated": {
+          "issue_ids": [],
+          "range": [
+            0,
+            0
+          ],
+          "total": 0
+        }
+      },
+      "direct": {
+        "reported": {
+          "status": 200,
+          "details_rendered": true,
+          "previous_summary_in_recent_navigation": true
+        },
+        "assigned": {
+          "status": 200,
+          "details_rendered": true,
+          "previous_summary_in_recent_navigation": true
+        },
+        "monitored": {
+          "status": 200,
+          "details_rendered": true,
+          "previous_summary_in_recent_navigation": true
+        },
+        "unrelated": {
+          "status": 403,
+          "details_rendered": false,
+          "previous_summary_in_recent_navigation": true
+        }
+      }
+    },
+    "legacy_reporter_limit": {
+      "queue": {
+        "issue_ids": [
+          701
+        ],
+        "range": [
+          1,
+          1
+        ],
+        "total": 1
+      },
+      "searches": {
+        "matrix": {
+          "issue_ids": [
+            701
+          ],
+          "range": [
+            1,
+            1
+          ],
+          "total": 1
+        },
+        "reported": {
+          "issue_ids": [
+            701
+          ],
+          "range": [
+            1,
+            1
+          ],
+          "total": 1
+        },
+        "assigned": {
+          "issue_ids": [],
+          "range": [
+            0,
+            0
+          ],
+          "total": 0
+        },
+        "monitored": {
+          "issue_ids": [],
+          "range": [
+            0,
+            0
+          ],
+          "total": 0
+        },
+        "unrelated": {
+          "issue_ids": [],
+          "range": [
+            0,
+            0
+          ],
+          "total": 0
+        }
+      },
+      "direct": {
+        "reported": {
+          "status": 200,
+          "details_rendered": true,
+          "previous_summary_in_recent_navigation": true
+        },
+        "assigned": {
+          "status": 200,
+          "details_rendered": true,
+          "previous_summary_in_recent_navigation": true
+        },
+        "monitored": {
+          "status": 200,
+          "details_rendered": true,
+          "previous_summary_in_recent_navigation": true
+        },
+        "unrelated": {
+          "status": 403,
+          "details_rendered": false,
+          "previous_summary_in_recent_navigation": true
+        }
+      }
+    }
+  }
+}

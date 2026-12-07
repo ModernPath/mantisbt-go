@@ -1,0 +1,36 @@
+{
+  "compatibility_aliases_render_same_issue": true,
+  "identifier_parsing": {
+    "missing": 400,
+    "array": 400,
+    "invalid": 400,
+    "trimmed": 200,
+    "empty": 404,
+    "minus_only": 404
+  },
+  "lookup_before_authentication": {
+    "missing_issue": 404,
+    "missing_text": 404
+  },
+  "signed_out_destination": "/login_page.php",
+  "disabled_account_destination": "/logout_page.php",
+  "anonymous_allowed_public": true,
+  "anonymous_denial_includes_login": true,
+  "view_configuration_resolved_before_override": true,
+  "owning_project_access_level_applied": true,
+  "private_reporter_and_threshold_rules_verified": true,
+  "limited_view": {
+    "project_threshold": {
+      "own": 200,
+      "assigned": 200,
+      "monitored": 200,
+      "unrelated": 403
+    },
+    "legacy_reporter_limit": {
+      "own": 200,
+      "assigned": 200,
+      "monitored": 200,
+      "unrelated": 403
+    }
+  }
+}
