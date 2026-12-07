@@ -161,14 +161,17 @@ func main() {
 		if err := handler.AttachCompatibilityFilters(filterConfig, queuestore.FilterStore{Pool: pool, AuthorizeProject: queueAccess.Project}, queue); err != nil {
 			log.Fatal("could not initialize compatibility filters")
 		}
-		if err := handler.AttachReporting(issues.NewReporting(app.ReportingProjects{Reader: reader}, reportstore.New(pool))); err != nil {
+		issuesReporting := issues.NewReporting(app.ReportingProjects{Reader: reader}, reportstore.New(pool))
+		if err := handler.AttachReporting(issuesReporting); err != nil {
 			log.Fatal("could not initialize report form")
 		}
 		// Epic 965: Identity's API tokens for the settings page and the native API (EC-1).
 		tokens := identity.NewTokenService(sessions, identitystore.NewTokenStore(pool), app.TokenProjects{Reader: reader}, nil)
 		handler.AttachAPITokens(tokens)
 		native = api.New(tokens, app.TokenScope{Projects: reader}, *authority, nativeOptions)
-		compatAdapter = compat.New(tokens, app.TokenScope{Projects: reader}, issueReader, issues.NewReporting(app.ReportingProjects{Reader: reader}, reportstore.New(pool)), queue, *authority, compat.Config{}, time.Now)
+		native.AttachIssues(issuesReporting, issues.NewReading(issueReader))
+		native.AttachFilters(app.NewIntegrationSearch(queuestore.NewIntegrationSearch(pool, queueAccess, provider), app.IssueProfiles{Identity: sessions}))
+		compatAdapter = compat.New(tokens, app.TokenScope{Projects: reader}, issueReader, issuesReporting, queue, *authority, compat.Config{}, time.Now)
 	}
 	server := &http.Server{
 		Addr: *listen, Handler: compat.Mount(api.Mount(handler, native), compatAdapter),
