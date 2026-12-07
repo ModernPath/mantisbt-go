@@ -62,7 +62,7 @@ def relationship_row(page, sibling_title, label):
     section = page.locator("[data-issue-relationships]")
     link = section.get_by_role("link", name=sibling_title, exact=True)
     expect(link).to_be_visible()
-    row = section.get_by_role("listitem").filter(has=link)
+    row = section.get_by_role("listitem").filter(has=page.get_by_role("link", name=sibling_title, exact=True))
     expect(row).to_contain_text(label)
     return row
 

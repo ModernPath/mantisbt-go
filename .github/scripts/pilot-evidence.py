@@ -90,6 +90,7 @@ def read_results(scratch):
         ["tests/browser/issue_edit_replay.py", "--break-expectation", "visible-summary"],
         ["tests/browser/issue_edit_replay.py", "--break-expectation", "stale-state"],
         ["tests/browser/issue_status_journey.py"],
+        ["tests/browser/issue_relationship_journey.py"],
     ):
         if sum(command["argv"] == required for command in browser) != 1:
             raise RuntimeError(f"Expected one successful runner receipt for {required!r}.")

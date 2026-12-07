@@ -77,6 +77,7 @@ python3 tests/browser/issue_edit_replay.py --case b2
 python3 tests/browser/issue_edit_replay.py --break-expectation visible-summary
 python3 tests/browser/issue_edit_replay.py --break-expectation stale-state
 python3 tests/browser/issue_status_journey.py
+python3 tests/browser/issue_relationship_journey.py
 
 python3 tests/browser/report_replay.py
 python3 tests/browser/report_replay.py --break-expectation summary
