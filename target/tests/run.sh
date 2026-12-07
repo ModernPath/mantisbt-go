@@ -48,6 +48,7 @@ fi
 
 go test -race -count=1 ./...
 go vet ./...
+python3 tests/browser/root_entry.py
 python3 tests/browser/projects.py
 MANTIS_PILOT_QUEUE_FILTER_INTEGRATED=1 python3 tests/browser/workspace_queue.py
 python3 tests/browser/workspace_compatibility.py

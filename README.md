@@ -60,6 +60,8 @@ cd mantisbt-go/target
 ./tests/run.sh --demo
 ```
 
+The launcher provisions disposable PostgreSQL and applies the packaged migrations before starting the workspace. For manual install and upgrade, use the [database setup instructions](target/README.md#prepare-a-postgresql-backed-workspace).
+
 The launcher prints a loopback HTTPS URL and disposable login credentials. Sign in, choose **Public Intake**, and submit a report to see the saved issue and its history. Stop the launcher with Ctrl-C to remove the disposable database.
 
 For Go package tests and the integrated replay suite, run:
