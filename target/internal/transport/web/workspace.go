@@ -22,7 +22,7 @@ import (
 //go:embed workspace.html
 var workspaceHTML string
 
-var workspaceTemplate = template.Must(template.New("workspace").Parse(workspaceHTML + protectedHistory + issueEditScript + issueLifecycleScript + `{{template "attachment-picker-script" .}}</body></html>` + noteComposer + attachmentPickerTemplate))
+var workspaceTemplate = template.Must(template.New("workspace").Parse(workspaceHTML + protectedHistory + issueEditScript + issueLifecycleScript + issueRelationshipScript + `{{template "attachment-picker-script" .}}</body></html>` + noteComposer + attachmentPickerTemplate))
 
 type WorkspaceFilterParser interface {
 	Parse(context.Context, map[string][]string, *reporting.Request) error
@@ -161,11 +161,13 @@ func (s *Server) workspace(w http.ResponseWriter, r *http.Request) {
 			Proof:    s.issueLifecycle.proof(actorID, token, view.Details.ID, view.Details.Lifecycle.Revision),
 		}
 	}
+	relationships := s.relationshipInspector(actorID, token, view.Details)
 	page := struct {
 		workspaceView
 		IssueEdit      *issueEditView
 		IssueLifecycle *issueLifecycleView
-	}{view, controls, lifecycle}
+		Relationships  *relationshipInspectorView
+	}{view, controls, lifecycle, relationships}
 	var body bytes.Buffer
 	if navErr != nil || workspaceTemplate.Execute(&body, page) != nil {
 		queueFailure(w, errors.New("workspace presentation unavailable"))

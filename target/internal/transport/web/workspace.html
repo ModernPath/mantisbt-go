@@ -133,6 +133,35 @@
 <noscript><p>Enable JavaScript to change the issue status.</p></noscript>
 </form>
 {{end}}
+{{with .Relationships}}
+<section aria-labelledby="relationships-heading" data-issue-relationships>
+  <h3 id="relationships-heading">Relationships</h3>
+  {{if .Rows}}<ul>{{range .Rows}}<li>
+    {{.Kind}} <a href="{{.SiblingURL}}">{{.SiblingSummary}}</a>
+    {{if .RemovalURL}}<button type="button" data-relationship-remove="{{.RemovalURL}}" aria-label="Remove relationship to {{.SiblingSummary}}" disabled>Remove</button>{{end}}
+  </li>{{end}}</ul>{{end}}
+  {{if .WritePath}}
+  <form method="post" action="{{.WritePath}}" data-relationship-add data-proof="{{.WriteProof}}">
+    <label for="relationship-sibling">Related issue ID</label>
+    <input id="relationship-sibling" name="sibling_id" autocomplete="off" required maxlength="36">
+    <label for="relationship-kind">Relationship type</label>
+    <select id="relationship-kind" name="kind">
+      <option value="1">Related to</option><option value="2">Parent of</option><option value="3">Child of</option>
+    </select>
+    <button type="submit" disabled>Save relationship</button>
+  </form>
+  <dialog aria-labelledby="relationship-removal-heading" aria-describedby="relationship-removal-detail">
+    <h4 id="relationship-removal-heading">Remove relationship?</h4>
+    <p id="relationship-removal-detail" data-relationship-confirm-detail></p>
+    <p role="alert" data-relationship-confirm-error></p>
+    <button type="button" data-relationship-cancel autofocus>Cancel</button>
+    <button type="button" data-relationship-confirm>Remove relationship</button>
+  </dialog>
+  <p role="alert" data-relationship-error></p>
+  <noscript><p>Enable JavaScript to change relationships.</p></noscript>
+  {{end}}
+</section>
+{{end}}
 {{if .Details.Attachments}}<h3>Attachments</h3><ul data-issue-attachments>
 {{range .Details.Attachments}}<li data-attachment-id="{{.ID}}"><a href="/workspace/api/issues/{{$.Details.ID}}/attachments/{{.ID}}/content">{{.Filename}}</a> · {{.ByteCount}} bytes{{if .CanRemove}} <a href="/workspace/api/issues/{{$.Details.ID}}/attachments/{{.ID}}/remove">Remove attachment</a>{{end}}</li>{{end}}
 </ul>{{end}}
