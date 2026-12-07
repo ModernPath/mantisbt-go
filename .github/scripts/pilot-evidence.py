@@ -74,6 +74,7 @@ def read_results(scratch):
     for required in (
         ["tests/parity/attachment_download.py"],
         ["tests/parity/attachment_download.py", "--break-expectation", "private-note-visibility"],
+        ["tests/browser/attachment_journey.py", "inspector-download"],
     ):
         if sum(command["argv"] == required for command in browser) != 1:
             raise RuntimeError(f"Expected one successful runner receipt for {required!r}.")
