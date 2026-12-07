@@ -1,6 +1,7 @@
 package issues
 
 import (
+	"context"
 	"errors"
 	"slices"
 
@@ -13,6 +14,7 @@ var (
 	ErrLifecycleUnavailable   = errors.New("lifecycle policy unavailable")
 	ErrLifecycleFields        = errors.New("required lifecycle fields unavailable or invalid")
 	ErrLifecycleDependencies  = errors.New("lifecycle action blocked by dependencies")
+	ErrIssueLifecycleStale    = errors.New("stale issue lifecycle revision")
 	ErrLifecycleHandler       = errors.New("lifecycle handler unavailable or ineligible")
 )
 
@@ -24,6 +26,22 @@ const (
 	CloseIssue   LifecycleAction = "close"
 	ReopenIssue  LifecycleAction = "reopen"
 )
+
+type IssueLifecycleDraft struct {
+	IssueID  string
+	Revision int64
+	Request  LifecycleRequest
+}
+
+type IssueLifecycleWriteResult struct {
+	ProjectID  string
+	Revision   int64
+	Transition LifecycleResult
+}
+
+type IssueLifecycleWriter interface {
+	ChangeIssueLifecycle(context.Context, string, IssueLifecycleDraft) (IssueLifecycleWriteResult, error)
+}
 
 type LifecycleWorkflow interface {
 	Rank(status int) (int, bool)
