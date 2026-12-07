@@ -1,0 +1,125 @@
+{
+  "legacy_revision": "3c2f93d64fee9783154415b1aee99f733818601e",
+  "rows": [
+    {
+      "entry": "scripts/cronjob.php",
+      "kind": "entry_point",
+      "legacy_state": "cli_entry",
+      "idle_exit": 0,
+      "idle_output": [],
+      "web_exit": 1,
+      "web_output": [
+        "cronjob.php is not allowed to run through the webserver."
+      ],
+      "outcome": "Signals EVENT_CRONJOB, which runs each registered callback in registration order; the stock plugins register none",
+      "schedule": "none (legacy has no schedule; the installation's cron starts it)",
+      "timezone": "none (legacy has no schedule; the installation's cron starts it)",
+      "inputs": "none (takes no arguments)",
+      "retry": "none (legacy does not retry a callback)",
+      "side_effects": "those of the registered callbacks; none at the pin",
+      "owner": "Operations",
+      "disposition": "replace",
+      "legacy_source": [
+        "scripts/cronjob.php",
+        "core/events_inc.php"
+      ],
+      "notes": "Replaced by mantis jobs run-due (Epic 973); no stock plugin hooks EVENT_CRONJOB"
+    },
+    {
+      "entry": "scripts/send_emails.php",
+      "kind": "entry_point",
+      "legacy_state": "cli_entry",
+      "idle_exit": 0,
+      "idle_output": [
+        "Sending emails...",
+        "Done."
+      ],
+      "web_exit": 1,
+      "web_output": [
+        "send_emails.php is not allowed to run through the webserver."
+      ],
+      "outcome": "Sends every queued mail message",
+      "schedule": "none (not scheduled under the default email_send_using_cronjob = OFF, where queued mail is sent at the end of the request that queued it)",
+      "timezone": "none (not scheduled)",
+      "inputs": "the mail queue",
+      "retry": "a message that fails stays queued and is retried at the next send until email_retry_in_days (default 7) after it was submitted; a send that fails after taking over 5 seconds stops the run",
+      "side_effects": "sends mail through the configured transport and removes each sent message from the queue; a failed message submitted more than email_retry_in_days ago is removed from the queue with the reason 'retry expired'",
+      "owner": "Notifications",
+      "disposition": "replace",
+      "legacy_source": [
+        "scripts/send_emails.php",
+        "core/email_api.php",
+        "config_defaults_inc.php"
+      ],
+      "notes": "Replaced by the Notifications sender of the Initiative 'Delivery and reminders' (Release 110); the Backlog record 'Register the Notifications mail sender as a scheduled job and prove it against a fake provider' holds its job and proofs"
+    },
+    {
+      "entry": "plugins/MantisCoreFormatting",
+      "kind": "plugin",
+      "legacy_state": "enabled",
+      "outcome": "Formats issue text, formatted text, RSS and mail (EVENT_DISPLAY_TEXT, EVENT_DISPLAY_FORMATTED, EVENT_DISPLAY_RSS, EVENT_DISPLAY_EMAIL) and adds its stylesheet (EVENT_LAYOUT_RESOURCES)",
+      "schedule": "none (runs inside requests through event hooks)",
+      "timezone": "none (runs inside requests through event hooks)",
+      "inputs": "the text being shown and the plugin's formatting settings",
+      "retry": "none (runs inside requests through event hooks)",
+      "side_effects": "none (its hooks return formatted text)",
+      "owner": "Issues",
+      "disposition": "replace",
+      "legacy_source": [
+        "plugins/MantisCoreFormatting/MantisCoreFormatting.php"
+      ],
+      "notes": "Enabled with priority 3 at the pin"
+    },
+    {
+      "entry": "plugins/MantisGraph",
+      "kind": "plugin",
+      "legacy_state": "not_installed",
+      "outcome": "none at the pin (not installed); when installed it adds graph REST routes (EVENT_REST_API_ROUTES), summary and filter menus (EVENT_MENU_SUMMARY, EVENT_MENU_FILTER), layout resources (EVENT_LAYOUT_RESOURCES) and content-security headers (EVENT_CORE_HEADERS), and it provides the event EVENT_MANTISGRAPH_SUBMENU",
+      "schedule": "none (not installed at the pin)",
+      "timezone": "none (not installed at the pin)",
+      "inputs": "none (not installed at the pin)",
+      "retry": "none (not installed at the pin)",
+      "side_effects": "none (not installed at the pin)",
+      "owner": "Operations",
+      "disposition": "retire",
+      "legacy_source": [
+        "plugins/MantisGraph/MantisGraph.php"
+      ],
+      "notes": "Offered for installation at the pin; retirement is confirmed in the Release 113 retirement decisions (Epic 980)"
+    },
+    {
+      "entry": "plugins/Gravatar",
+      "kind": "plugin",
+      "legacy_state": "not_installed",
+      "outcome": "none at the pin (not installed); when installed it adds avatar URLs from Gravatar (EVENT_USER_AVATAR) and its content-security headers (EVENT_CORE_HEADERS)",
+      "schedule": "none (not installed at the pin)",
+      "timezone": "none (not installed at the pin)",
+      "inputs": "none (not installed at the pin)",
+      "retry": "none (not installed at the pin)",
+      "side_effects": "none (not installed at the pin)",
+      "owner": "Operations",
+      "disposition": "retire",
+      "legacy_source": [
+        "plugins/Gravatar/Gravatar.php"
+      ],
+      "notes": "Offered for installation at the pin; retirement is confirmed in the Release 113 retirement decisions (Epic 980)"
+    },
+    {
+      "entry": "plugins/XmlImportExport",
+      "kind": "plugin",
+      "legacy_state": "not_installed",
+      "outcome": "none at the pin (not installed); when installed it adds XML issue import from the manage menu (EVENT_MENU_MANAGE) and export from the filter menu (EVENT_MENU_FILTER)",
+      "schedule": "none (not installed at the pin)",
+      "timezone": "none (not installed at the pin)",
+      "inputs": "none (not installed at the pin)",
+      "retry": "none (not installed at the pin)",
+      "side_effects": "none (not installed at the pin)",
+      "owner": "Operations",
+      "disposition": "retire",
+      "legacy_source": [
+        "plugins/XmlImportExport/XmlImportExport.php"
+      ],
+      "notes": "Offered for installation at the pin; retirement is confirmed in the Release 113 retirement decisions (Epic 980); XML flows are decided in Epic 968"
+    }
+  ]
+}

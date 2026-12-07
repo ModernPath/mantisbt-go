@@ -22,6 +22,7 @@ import (
 	identitystore "mantisbtmodern.local/pilot/internal/identity/postgres"
 	"mantisbtmodern.local/pilot/internal/issues"
 	reportstore "mantisbtmodern.local/pilot/internal/issues/postgres"
+	"mantisbtmodern.local/pilot/internal/jobs/inventory"
 	"mantisbtmodern.local/pilot/internal/operations"
 	projectstore "mantisbtmodern.local/pilot/internal/projects/postgres"
 	queuestore "mantisbtmodern.local/pilot/internal/reporting/postgres"
@@ -32,6 +33,9 @@ import (
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "diagnose" {
 		os.Exit(runDiagnose(os.Args[1:], os.Getenv, os.Stdout, diagnoseOptions{}))
+	}
+	if len(os.Args) > 1 && os.Args[1] == "jobs" {
+		os.Exit(runJobs(os.Args[1:], os.Stdout, inventory.Load))
 	}
 	if len(os.Args) > 1 && os.Args[1] == "migrate" {
 		if len(os.Args) != 3 {

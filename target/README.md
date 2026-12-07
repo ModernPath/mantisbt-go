@@ -83,6 +83,25 @@ schema, packaged ledger and runtime privileges before binding HTTPS. Open
 the existing sign-in flow. The automated demo in `tests/run.sh --demo` provisions
 its own isolated database and applies the same packaged migrations.
 
+## Legacy scheduled work and extensions
+
+The artifact carries the inventory of the legacy installation's scheduled
+entry points and extensions at legacy revision `3c2f93d`: `scripts/cronjob.php`,
+`scripts/send_emails.php` and the stock plugins MantisBT Formatting, Mantis
+Graph, Gravatar and XML Import/Export. It needs no database or account file:
+
+```sh
+./mantis jobs inventory   # exit 1 when a row is incomplete
+```
+
+It prints the legacy revision, a header and one tab-separated row per entry:
+its outcome, schedule and timezone, inputs, retry and side effects, owner and
+disposition (replace, export or retire). A list prints as its lines joined by
+` / `, an empty list as `(empty)`, and an entry-point fact on a plugin row as
+`-`. A row with a blank field, no owner or another disposition exits 1 with
+`inventory row <entry>: <field>` and prints no row. Site-specific plugins and
+crontab entries of a production installation are not in the stock inventory.
+
 ## Diagnose a deployment
 
 An Administrator opens Installation Information at `/workspace/admin`, with
