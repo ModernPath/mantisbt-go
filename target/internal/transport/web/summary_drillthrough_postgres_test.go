@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 
@@ -20,13 +19,6 @@ import (
 // SR-360-0 criterion dc1d1f70-1c99-44c7-af1e-93fcf1a9c221; TestCase f4c7c826-d0e7-4d86-98a5-f363e8d4a47e.
 func TestSummaryDrillThroughPostgres(t *testing.T) {
 	db := openReportingDB(t)
-	for _, mig := range []string{"0005_queue_presentation.sql", "0006_filter_compatibility.sql", "0014_project_status.sql", "0015_named_views.sql", "0016_project_membership_governance.sql", "0017_csv_export_policy.sql"} {
-		sqlBytes, err := os.ReadFile("../../../migrations/" + mig)
-		if err != nil {
-			t.Fatal(err)
-		}
-		db.exec(t, string(sqlBytes))
-	}
 	db.exec(t, "GRANT SELECT ON ALL TABLES IN SCHEMA "+db.schema+" TO "+db.role)
 
 	hash, err := fixtureVerifier()

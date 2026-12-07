@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
 	"strings"
 	"testing"
 
@@ -16,13 +15,6 @@ import (
 // SR-359-0 criterion 1d0f9b52-b3d0-4ab6-8ef4-7e3737800e1f; TestCase e6f49adb-1849-4bd7-8439-fc9453c5fb18.
 func TestProjectMembershipPostgres(t *testing.T) {
 	db := openReportingDB(t)
-	for _, mig := range []string{"0005_queue_presentation.sql", "0006_filter_compatibility.sql", "0014_project_status.sql", "0015_named_views.sql", "0016_project_membership_governance.sql", "0017_csv_export_policy.sql"} {
-		sqlBytes, err := os.ReadFile("../../../migrations/" + mig)
-		if err != nil {
-			t.Fatal(err)
-		}
-		db.exec(t, string(sqlBytes))
-	}
 	db.exec(t, "GRANT SELECT ON ALL TABLES IN SCHEMA "+db.schema+" TO "+db.role)
 	db.exec(t, "GRANT INSERT, UPDATE, DELETE ON project_members, site_roles TO "+db.role)
 

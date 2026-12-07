@@ -96,6 +96,13 @@ func (s *MetadataStore) CreateCategory(ctx context.Context, actorID string, auth
 	if err := s.authorizeProjectAdmin(ctx, tx, actorID, auth, projectID); err != nil {
 		return projects.CategoryItem{}, err
 	}
+	var exists bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM project_categories WHERE project_id = $1::uuid AND name = $2)`, projectID, name).Scan(&exists); err != nil {
+		return projects.CategoryItem{}, projects.ErrUnavailable
+	}
+	if exists {
+		return projects.CategoryItem{}, projects.ErrDuplicateMetadata
+	}
 	var cid string
 	err = tx.QueryRow(ctx, `INSERT INTO project_categories (id, project_id, name, enabled) VALUES (gen_random_uuid(), $1::uuid, $2, true) RETURNING id::text`, projectID, name).Scan(&cid)
 	if err != nil {

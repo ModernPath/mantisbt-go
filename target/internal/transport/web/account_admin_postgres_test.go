@@ -3,7 +3,6 @@ package web
 import (
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 
@@ -14,18 +13,6 @@ import (
 // SR-371-0 criterion 20706bb7-6fcb-44de-bf03-9f61dbd13163.
 func TestAccountAdministrationPostgres(t *testing.T) {
 	db := openReportingDB(t)
-	for _, mig := range []string{
-		"0005_queue_presentation.sql", "0006_filter_compatibility.sql",
-		"0014_project_status.sql", "0015_named_views.sql",
-		"0016_project_membership_governance.sql", "0017_csv_export_policy.sql",
-		"0018_project_metadata_governance.sql", "0019_workflow_policy.sql", "0020_scoped_settings.sql",
-	} {
-		sqlBytes, err := os.ReadFile("../../../migrations/" + mig)
-		if err != nil {
-			t.Fatal(err)
-		}
-		db.exec(t, string(sqlBytes))
-	}
 	db.exec(t, "GRANT SELECT ON ALL TABLES IN SCHEMA "+db.schema+" TO "+db.role)
 	db.exec(t, `INSERT INTO site_roles (actor_id, site_role) VALUES ('durable-admin', 'site_administrator')`)
 

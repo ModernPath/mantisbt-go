@@ -1,4 +1,4 @@
-CREATE UNIQUE INDEX project_categories_project_name_uidx
+CREATE INDEX project_categories_project_name_idx
     ON project_categories (project_id, name);
 
 CREATE TABLE project_versions (

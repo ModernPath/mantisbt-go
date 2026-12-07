@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
 	"regexp"
 	"strings"
 	"testing"
@@ -17,19 +16,6 @@ import (
 // SR-377-0 criteria 769c25de-a096-4619-ab1f-ae70b300511c, c094f478-3a4e-4748-a7e7-eec342589bd2, and e1cf68ad-6047-443d-b0d6-aab544a3fa6b.
 func TestAccountPreferencesPostgres(t *testing.T) {
 	db := openReportingDB(t)
-	for _, mig := range []string{
-		"0005_queue_presentation.sql", "0006_filter_compatibility.sql",
-		"0014_project_status.sql", "0015_named_views.sql",
-		"0016_project_membership_governance.sql", "0017_csv_export_policy.sql",
-		"0018_project_metadata_governance.sql", "0019_workflow_policy.sql",
-		"0020_scoped_settings.sql", "0021_account_recovery.sql", "0022_account_preferences.sql",
-	} {
-		sqlBytes, err := os.ReadFile("../../../migrations/" + mig)
-		if err != nil {
-			t.Fatal(err)
-		}
-		db.exec(t, string(sqlBytes))
-	}
 	db.exec(t, "GRANT SELECT, INSERT, UPDATE, DELETE ON actor_preferences TO "+db.role)
 
 	hash, err := fixtureVerifier()

@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
 	"regexp"
 	"strings"
 	"testing"
@@ -34,13 +33,6 @@ func extractFormToken(t *testing.T, body string) string {
 // SR-342-0 criterion 45ea88b9-c10d-4dc7-be74-6e6b75c2a393; TestCase dd603d31-1c1d-49b9-8ea4-a556230e6787.
 func TestPrivateNamedViewsPostgres(t *testing.T) {
 	db := openReportingDB(t)
-	for _, mig := range []string{"0005_queue_presentation.sql", "0006_filter_compatibility.sql", "0014_project_status.sql", "0015_named_views.sql"} {
-		sqlBytes, err := os.ReadFile("../../../migrations/" + mig)
-		if err != nil {
-			t.Fatal(err)
-		}
-		db.exec(t, string(sqlBytes))
-	}
 	db.exec(t, "GRANT SELECT ON ALL TABLES IN SCHEMA "+db.schema+" TO "+db.role)
 	db.exec(t, "GRANT INSERT, UPDATE ON workspace_working_filters, workspace_named_filters TO "+db.role)
 	hash, err := fixtureVerifier()
