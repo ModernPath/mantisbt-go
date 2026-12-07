@@ -41,17 +41,34 @@ func TestIssueEditPostgresProtectedHistoryAndAssignment(t *testing.T) {
 	if _, err := reader.EditIssue(ctx, firstActor, issues.IssueEditDraft{IssueID: issue, Revision: 1, Summary: &summary}); !errors.Is(err, issues.ErrIssueEditStale) {
 		t.Fatalf("stale workspace edit = %v", err)
 	}
-	result, err = reader.EditIssue(ctx, firstActor, issues.IssueEditDraft{IssueID: issue, Revision: 2, Summary: &summary, Description: &why})
+	steps, additional, editedPriority := "Revised steps", "Revised additional information", 40
+	result, err = reader.EditIssue(ctx, firstActor, issues.IssueEditDraft{
+		IssueID: issue, Revision: 2, Summary: &summary, Priority: &editedPriority,
+		Description: &why, Steps: &steps, Additional: &additional,
+	})
 	if err != nil || result.Revision != 3 {
 		t.Fatalf("issue edit = %+v, %v", result, err)
 	}
-	var preceding, edited, provenance string
-	var earlierActor *string
-	err = db.admin.QueryRow(ctx, `SELECT earlier.body, latest.body, earlier.provenance, earlier.actor_id
-		FROM issue_field_revisions earlier JOIN issue_field_revisions latest USING(issue_id,field_key)
-		WHERE earlier.issue_id=$1 AND earlier.field_key='description' AND earlier.version=1 AND latest.version=2`, issue).Scan(&preceding, &edited, &provenance, &earlierActor)
-	if err != nil || preceding != "Fixture description" || edited != why || provenance != "earliest_available" || earlierActor != nil {
-		t.Fatalf("protected history = %q %q %q %v %v", preceding, edited, provenance, earlierActor, err)
+	var retainedBodies, typedFields int
+	err = db.admin.QueryRow(ctx, `SELECT
+		(SELECT count(*) FROM issue_field_revisions first
+		 JOIN issue_field_revisions latest USING(issue_id,field_key)
+		 JOIN issue_changes change ON change.id=latest.change_id
+		 WHERE first.issue_id=$1 AND first.version=1 AND first.provenance='earliest_available'
+		 AND first.actor_id IS NULL AND first.occurred_at IS NULL
+		 AND latest.version=2 AND latest.provenance='edit' AND latest.actor_id=$2
+		 AND latest.occurred_at=change.occurred_at AND change.revision=3
+		 AND ((first.field_key='description' AND first.body='Fixture description' AND latest.body=$3)
+		   OR (first.field_key='steps_to_reproduce' AND first.body='Fixture steps' AND latest.body=$4)
+		   OR (first.field_key='additional_information' AND first.body='Fixture information' AND latest.body=$5))),
+		(SELECT count(*) FROM issue_changes change JOIN issue_change_fields fields ON fields.change_id=change.id
+		 WHERE change.issue_id=$1 AND change.actor_id=$2 AND change.revision=3
+		 AND ((fields.field_key='summary' AND fields.previous_value=to_jsonb('Queue issue 801'::text)
+		   AND fields.edited_value=to_jsonb($6::text))
+		   OR (fields.field_key='priority' AND fields.previous_value='30'::jsonb AND fields.edited_value='40'::jsonb)))`,
+		issue, firstActor, why, steps, additional, summary).Scan(&retainedBodies, &typedFields)
+	if err != nil || retainedBodies != 3 || typedFields != 2 {
+		t.Fatalf("protected text and typed fields: bodies=%d fields=%d err=%v", retainedBodies, typedFields, err)
 	}
 	var timestampBefore, timestampAfter string
 	if err := db.admin.QueryRow(ctx, `SELECT updated_at::text FROM issues WHERE id=$1`, issue).Scan(&timestampBefore); err != nil {
@@ -69,7 +86,7 @@ func TestIssueEditPostgresProtectedHistoryAndAssignment(t *testing.T) {
 	err = db.admin.QueryRow(ctx, `SELECT updated_at::text, priority,
 		(SELECT count(*) FROM issue_history WHERE issue_id=i.id) FROM issues i WHERE id=$1`, issue).
 		Scan(&timestampAfter, &priority, &eventsAfterNoop)
-	if err != nil || timestampAfter != timestampBefore || priority != 30 || eventsAfterNoop != 2 {
+	if err != nil || timestampAfter != timestampBefore || priority != editedPriority || eventsAfterNoop != 2 {
 		t.Fatalf("unchanged or refused patch altered state: %q %q priority=%d events=%d err=%v", timestampBefore, timestampAfter, priority, eventsAfterNoop, err)
 	}
 
@@ -79,24 +96,36 @@ func TestIssueEditPostgresProtectedHistoryAndAssignment(t *testing.T) {
 		t.Fatalf("runtime direct protected history query = %v", err)
 	}
 
-	db.exec(t, `CREATE FUNCTION refuse_issue_edit_activity() RETURNS trigger LANGUAGE plpgsql AS $$
-		BEGIN RAISE EXCEPTION 'fixture issue activity fault'; END; $$;
-		CREATE TRIGGER refuse_issue_edit_activity BEFORE INSERT ON issue_history
-		FOR EACH ROW EXECUTE FUNCTION refuse_issue_edit_activity()`)
-	bad := "should roll back"
-	_, err = reader.EditIssue(ctx, firstActor, issues.IssueEditDraft{IssueID: issue, Revision: 3, Description: &bad})
-	if err == nil {
-		t.Fatal("issue edit succeeded through injected history fault")
-	}
-	var revision int64
-	var previousDescription string
-	var storedRevisions, activity int
-	err = db.admin.QueryRow(ctx, `SELECT write_revision,description,
-		(SELECT count(*) FROM issue_field_revisions WHERE issue_id=i.id),
-		(SELECT count(*) FROM issue_history WHERE issue_id=i.id) FROM issues i WHERE id=$1`, issue).
-		Scan(&revision, &previousDescription, &storedRevisions, &activity)
-	if err != nil || revision != 3 || previousDescription != why || storedRevisions != 2 || activity != 2 {
-		t.Fatalf("fault left partial state = %d %q %d %d %v", revision, previousDescription, storedRevisions, activity, err)
+	db.exec(t, `CREATE FUNCTION refuse_issue_edit_history() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN RAISE EXCEPTION 'fixture issue history fault'; END; $$`)
+	for _, table := range []string{"issue_field_revisions", "issue_history"} {
+		t.Run(table, func(t *testing.T) {
+			db.exec(t, "CREATE TRIGGER refuse_issue_edit_history BEFORE INSERT ON "+table+
+				" FOR EACH ROW EXECUTE FUNCTION refuse_issue_edit_history()")
+			t.Cleanup(func() { db.exec(t, "DROP TRIGGER refuse_issue_edit_history ON "+table) })
+			bad := "should roll back"
+			_, err := reader.EditIssue(ctx, firstActor, issues.IssueEditDraft{
+				IssueID: issue, Revision: 3, Summary: &bad, Description: &bad,
+			})
+			if !errors.As(err, &pgErr) || pgErr.Message != "fixture issue history fault" {
+				t.Fatalf("issue edit did not hit the injected %s fault: %v", table, err)
+			}
+			var revision int64
+			var savedSummary, savedDescription, savedTime string
+			var storedRevisions, activity, changes, changeFields int
+			err = db.admin.QueryRow(ctx, `SELECT write_revision,summary,description,updated_at::text,
+				(SELECT count(*) FROM issue_field_revisions WHERE issue_id=i.id),
+				(SELECT count(*) FROM issue_history WHERE issue_id=i.id),
+				(SELECT count(*) FROM issue_changes WHERE issue_id=i.id),
+				(SELECT count(*) FROM issue_changes change JOIN issue_change_fields fields ON change.id=fields.change_id
+				 WHERE change.issue_id=i.id) FROM issues i WHERE id=$1`, issue).
+				Scan(&revision, &savedSummary, &savedDescription, &savedTime, &storedRevisions, &activity, &changes, &changeFields)
+			if err != nil || revision != 3 || savedSummary != summary || savedDescription != why || savedTime != timestampBefore ||
+				storedRevisions != 6 || activity != 2 || changes != 2 || changeFields != 4 {
+				t.Fatalf("fault left partial state = %d %q %q %q %d %d %d %d %v",
+					revision, savedSummary, savedDescription, savedTime, storedRevisions, activity, changes, changeFields, err)
+			}
+		})
 	}
 }
 
