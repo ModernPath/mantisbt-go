@@ -14,6 +14,8 @@ type CompatibilityProvider struct {
 	VisibleNotes string
 	TagDelimiter string
 	Plugins      map[string]PredicateExtension
+	// ActorSortLabels is the immutable effective-name projection from Identity startup.
+	ActorSortLabels map[string]string
 }
 
 func (p CompatibilityProvider) Filter(ctx context.Context, tx pgx.Tx, req reporting.Request, nextBind int) (QueueFilter, error) {
@@ -41,8 +43,17 @@ func (p CompatibilityProvider) Filter(ctx context.Context, tx pgx.Tx, req report
 	if limit == 0 {
 		limit = -1
 	}
+	actorLabels := "'{}'::jsonb"
+	var orderArgs []any
+	for _, term := range filter.Sort {
+		if term.Column == "reporter_id" || term.Column == "handler_id" {
+			actorLabels = fmt.Sprintf("$%d::jsonb", nextBind+len(args))
+			orderArgs = []any{p.ActorSortLabels}
+			break
+		}
+	}
 	result := QueueFilter{
-		Where: where, Args: args, Order: compatibleOrder(filter.Sort), Limit: limit,
+		Where: where, Args: args, Order: compatibleOrder(filter.Sort, actorLabels), OrderArgs: orderArgs, Limit: limit,
 		Sticky: &filter.Sticky, Compatibility: &filter,
 	}
 	if filter.Highlight > 0 {

@@ -9,7 +9,9 @@ import (
 
 // EC-5: assignee visibility applies to project-scoped order and navigation.
 func TestCompatibilityPostgresHandlerSortRespectsVisibility(t *testing.T) {
-	db := openConfiguredFilterDB(t, 2, false)
+	db := openConfiguredFilterDBWithActorSort(t, 2, false, map[string]string{
+		firstActor: "actor-fixture-1", "amber": "amber", "charlie": "charlie", "delta": "delta", "zebra": "zebra",
+	})
 	for i := 701; i <= 706; i++ {
 		db.issue(t, i, firstActor, fmt.Sprintf("Handler sort issue %d", i), "", "", "", "new", "public")
 	}

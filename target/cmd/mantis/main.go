@@ -80,6 +80,14 @@ func main() {
 			}
 		}
 		filterConfig, provider := app.PilotCompatibility(pageSize, sticky)
+		showRealName := false
+		if setting := os.Getenv("MANTIS_PILOT_COMPAT_SHOW_REAL_NAME"); setting != "" {
+			showRealName, err = strconv.ParseBool(setting)
+			if err != nil {
+				log.Fatal("invalid compatibility real-name setting")
+			}
+		}
+		provider.ActorSortLabels = app.PilotActorSortLabels(accounts, showRealName)
 		provider.TagDelimiter = os.Getenv("MANTIS_PILOT_COMPAT_TAG_SEPARATOR")
 		if !utf8.ValidString(provider.TagDelimiter) {
 			log.Fatal("invalid compatibility tag separator")

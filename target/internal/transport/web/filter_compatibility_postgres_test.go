@@ -36,6 +36,11 @@ func openFilterDB(t *testing.T) filterDB {
 
 func openConfiguredFilterDB(t *testing.T, pageSize int, sticky bool) filterDB {
 	t.Helper()
+	return openConfiguredFilterDBWithActorSort(t, pageSize, sticky, nil)
+}
+
+func openConfiguredFilterDBWithActorSort(t *testing.T, pageSize int, sticky bool, labels map[string]string) filterDB {
+	t.Helper()
 	queue := openWorkspaceQueueDB(t)
 	migration, err := os.ReadFile("../../../migrations/0006_filter_compatibility.sql")
 	if err != nil {
@@ -47,6 +52,7 @@ func openConfiguredFilterDB(t *testing.T, pageSize int, sticky bool) filterDB {
 	queue.exec(t, "INSERT INTO project_actor_roles (actor_id,role_level) VALUES ($1,25),($2,10)", firstActor, secondActor)
 	queue.exec(t, "UPDATE projects SET legacy_project_id=1 WHERE id=$1", pilotProject)
 	config, provider := app.PilotCompatibility(pageSize, sticky)
+	provider.ActorSortLabels = labels
 	reader := reportingpostgres.NewQueue(queue.pool, queue.access, provider)
 	queue.server.AttachQueue(reader)
 	store := reportingpostgres.FilterStore{Pool: queue.pool, AuthorizeProject: queue.access.Project}

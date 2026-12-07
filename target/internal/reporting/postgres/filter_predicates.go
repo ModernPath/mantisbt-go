@@ -403,11 +403,18 @@ func (b *compatibilityPredicate) status(values, hidden []int64, view reporting.F
 	return combine(" AND ", conditions)
 }
 
-func compatibleOrder(terms []reporting.SortTerm) string {
+func actorSortLabel(actor, labels string) string {
+	// The legacy English fallback uses the prior numeric actor ID if it is known.
+	return "COALESCE(" + labels + " ->> " + actor + ", (SELECT 'user' || actor_alias.legacy_actor_id::text" +
+		" FROM legacy_actor_aliases actor_alias WHERE actor_alias.actor_id=" + actor + "), 'user')"
+}
+
+func compatibleOrder(terms []reporting.SortTerm, actorLabels string) string {
 	columns := map[string]string{
-		"id": "i.legacy_issue_id", "project_id": "p.name", "reporter_id": "i.reporter_id",
-		// EC-5: keep hidden assignees out of observable order and pagination.
-		"handler_id":  "CASE WHEN " + scopedRole("handler_threshold", "25") + " OR i.assignee_id=$1 THEN i.assignee_id END",
+		"id": "i.legacy_issue_id", "project_id": "p.name", "reporter_id": actorSortLabel("i.reporter_id", actorLabels),
+		// EC-5: hidden and unassigned handlers both have a NULL sort key.
+		"handler_id": "CASE WHEN i.assignee_id IS NOT NULL AND (" + scopedRole("handler_threshold", "25") +
+			" OR i.assignee_id=$1) THEN " + actorSortLabel("i.assignee_id", actorLabels) + " END",
 		"category_id": "c.name",
 		"priority":    "i.priority", "severity": "i.severity", "reproducibility": "i.reproducibility",
 		"status": legacyStatus, "resolution": legacyResolution, "date_submitted": "i.created_at",

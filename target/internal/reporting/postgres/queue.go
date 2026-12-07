@@ -26,6 +26,7 @@ type QueueFilter struct {
 	Where          string
 	Args           []any
 	Order          string
+	OrderArgs      []any
 	Limit          int64
 	Sticky         *bool
 	Compatibility  *reporting.CompatibilityFilter
@@ -91,6 +92,7 @@ func (r *QueueReader) ReadQueue(ctx context.Context, req reporting.Request) (que
 		sources += " WHERE " + filter.Where
 	}
 	args = append(args, filter.Args...)
+	orderArgs := append(args, filter.OrderArgs...)
 	order := filter.Order + ", i.id DESC"
 	queue.Compatibility = filter.Compatibility
 	sticky := queue.Settings.Sticky
@@ -109,9 +111,9 @@ func (r *QueueReader) ReadQueue(ctx context.Context, req reporting.Request) (que
 		rankSQL := fmt.Sprintf(`
 			SELECT count(*), coalesce(max(queue_rank) FILTER (WHERE id=$%d::uuid), 0)
 			FROM (SELECT i.id, row_number() OVER (ORDER BY %s) AS queue_rank%s) ranked_issues`,
-			len(args)+1, order, sources)
+			len(orderArgs)+1, order, sources)
 		var rank int64
-		err = tx.QueryRow(ctx, cte+rankSQL, append(args, req.Issue)...).Scan(&queue.Total, &rank)
+		err = tx.QueryRow(ctx, cte+rankSQL, append(orderArgs, req.Issue)...).Scan(&queue.Total, &rank)
 		if rank > 0 {
 			queue.Page = (rank-1)/filter.Limit + 1
 		}
@@ -128,8 +130,8 @@ func (r *QueueReader) ReadQueue(ctx context.Context, req reporting.Request) (que
 	}
 	if queue.Total > 0 && (filter.Limit == -1 || queue.Page <= (queue.Total-1)/filter.Limit+1) {
 		// SR-129-0: highlight is projected on returned rows and never narrows the query.
-		highlight := fmt.Sprintf(", COALESCE(extract(epoch FROM i.updated_at) > $%d::bigint, false)", len(args)+1)
-		args = append(args, filter.HighlightAfter)
+		highlight := fmt.Sprintf(", COALESCE(extract(epoch FROM i.updated_at) > $%d::bigint, false)", len(orderArgs)+1)
+		args = append(orderArgs, filter.HighlightAfter)
 		statement := cte + " SELECT i.id::text, i.summary, i.project_name, i.status" + highlight + sources + " ORDER BY " + order
 		if filter.Limit != -1 {
 			offset := (queue.Page - 1) * filter.Limit
@@ -169,6 +171,7 @@ func (r *QueueReader) readFilter(ctx context.Context, tx pgx.Tx, req reporting.R
 	if req.View == "" {
 		filter.Limit = reporting.OrdinaryPageSize
 		filter.Order = "i.created_at DESC"
+		filter.OrderArgs = nil
 	} else {
 		if filter.Limit == 0 {
 			filter.Limit = reporting.OrdinaryPageSize

@@ -42,6 +42,12 @@ for summary.
 size and defaults to 20. Use 0 for all results. `MANTIS_PILOT_COMPAT_STICKY`
 enables sticky-first ordering. `MANTIS_PILOT_COMPAT_TAG_SEPARATOR`
 sets the tag separator for compatibility filters and defaults to a comma.
+Reporter and handler sorts use account usernames by default. Set
+`MANTIS_PILOT_COMPAT_SHOW_REAL_NAME=true` to prefer the nonempty
+`display_name` from the startup account file. For actors missing from that
+file, the existing legacy alias supplies the `user` plus numeric ID label.
+Unmapped actors share the `user` fallback, with issue ID breaking ties.
+Handler labels affect order only where the current actor can see the handler.
 The ordinary workspace keeps its fixed page size and uses URL-owned text
 and status filters.
 Set `MANTIS_PILOT_TYPED_FILTER_FIXTURE=true` only for the synthetic
