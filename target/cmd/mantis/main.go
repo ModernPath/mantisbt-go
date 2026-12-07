@@ -45,6 +45,10 @@ func main() {
 		// Epic 974: legacy extraction and load rehearsal.
 		os.Exit(runImport(os.Args[1:], os.Getenv, os.Stdout, os.Stderr))
 	}
+	if len(os.Args) > 1 && os.Args[1] == "recovery" {
+		// Epic 971: recovery manifest, backup and verify (SR-382, SR-383).
+		os.Exit(runRecovery(os.Args[1:], os.Getenv, os.Stdout))
+	}
 	if len(os.Args) > 1 && os.Args[1] == "migrate" {
 		if len(os.Args) != 3 {
 			log.Fatal("usage: mantis migrate plan|apply")
