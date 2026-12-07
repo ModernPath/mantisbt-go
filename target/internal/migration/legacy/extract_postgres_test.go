@@ -3,6 +3,7 @@ package legacy_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -142,8 +143,8 @@ func TestExtractReadsOneReadOnlySnapshotAndRefusesUnsafeSources(t *testing.T) {
 			}
 			dir := filepath.Join(t.TempDir(), "refused")
 			// SR-378 c:3fabb269 refuse, exit nonzero and write no bundle.
-			if _, err := extract(t, dsn, dir, legacy.Options{Projects: refusal.projects}); err == nil {
-				t.Fatal("SR-378 c:3fabb269 extraction was not refused")
+			if _, err := extract(t, dsn, dir, legacy.Options{Projects: refusal.projects}); !errors.Is(err, legacy.ErrRefused) {
+				t.Fatalf("SR-378 c:3fabb269 extraction was not refused: %v", err)
 			}
 			noBundle(t, dir)
 		})
