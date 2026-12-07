@@ -7,6 +7,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"strings"
 )
 
 //go:embed legacy-3c2f93d.json
@@ -88,7 +89,106 @@ func (e *FieldError) Error() string {
 	return fmt.Sprintf("inventory row %s: %s", e.Entry, e.Field)
 }
 
-// Validate returns the first failing row and field, or nil.
+// Dispositions a row may have.
+var dispositions = map[string]bool{"replace": true, "export": true, "retire": true}
+
+// Validate returns the first failing row and field, or nil. A field is
+// failing when it is blank or holds a tab or line break; an owner or a
+// disposition in the `none (...)` form is no owner or disposition.
+// SR-384 c:f0064c71 a row with a blank field, a disposition other than
+// replace, export or retire, or no owner is refused.
 func (inv Inventory) Validate() error {
+	if blank(inv.LegacyRevision) {
+		return &FieldError{Entry: "(inventory)", Field: "legacy_revision"}
+	}
+	if len(inv.Rows) == 0 {
+		return &FieldError{Entry: "(inventory)", Field: "rows"}
+	}
+	seen := map[string]bool{}
+	for i, row := range inv.Rows {
+		entry := row.Entry
+		if blank(entry) {
+			entry = fmt.Sprintf("#%d", i+1)
+		}
+		if field := row.failingField(seen); field != "" {
+			return &FieldError{Entry: entry, Field: field}
+		}
+		seen[row.Entry] = true
+	}
 	return nil
+}
+
+func (row Row) failingField(seen map[string]bool) string {
+	if blank(row.Entry) || seen[row.Entry] {
+		return "entry"
+	}
+	switch row.Kind {
+	case KindEntryPoint:
+		if row.LegacyState != StateCLIEntry {
+			return "legacy_state"
+		}
+	case KindPlugin:
+		if basename, ok := strings.CutPrefix(row.Entry, "plugins/"); !ok || blank(basename) || strings.Contains(basename, "/") {
+			return "entry"
+		}
+		if row.LegacyState != StateEnabled && row.LegacyState != StateNotInstalled {
+			return "legacy_state"
+		}
+	default:
+		return "kind"
+	}
+	// Entry-point facts: required on an entry_point row, absent on a plugin row.
+	entryPoint := row.Kind == KindEntryPoint
+	for _, fact := range []struct {
+		name    string
+		present bool
+		lines   *[]string
+	}{
+		{"idle_exit", row.IdleExit != nil, nil},
+		{"idle_output", row.IdleOutput != nil, row.IdleOutput},
+		{"web_exit", row.WebExit != nil, nil},
+		{"web_output", row.WebOutput != nil, row.WebOutput},
+	} {
+		if fact.present != entryPoint {
+			return fact.name
+		}
+		if fact.lines != nil {
+			for _, line := range *fact.lines {
+				if strings.ContainsAny(line, "\t\r\n") {
+					return fact.name
+				}
+			}
+		}
+	}
+	for _, field := range []struct{ name, value string }{
+		{"outcome", row.Outcome}, {"schedule", row.Schedule}, {"timezone", row.Timezone},
+		{"inputs", row.Inputs}, {"retry", row.Retry}, {"side_effects", row.SideEffects},
+		{"owner", row.Owner}, {"disposition", row.Disposition},
+	} {
+		if blank(field.value) {
+			return field.name
+		}
+	}
+	if strings.HasPrefix(strings.TrimSpace(row.Owner), "none") {
+		return "owner"
+	}
+	if !dispositions[row.Disposition] {
+		return "disposition"
+	}
+	if len(row.LegacySrc) == 0 {
+		return "legacy_source"
+	}
+	for _, source := range row.LegacySrc {
+		if blank(source) {
+			return "legacy_source"
+		}
+	}
+	if blank(row.Notes) {
+		return "notes"
+	}
+	return ""
+}
+
+func blank(value string) bool {
+	return strings.TrimSpace(value) == "" || strings.ContainsAny(value, "\t\r\n")
 }
