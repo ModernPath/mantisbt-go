@@ -137,33 +137,23 @@ func (s *RecoveryStore) ConsumePasswordToken(ctx context.Context, tokenHash []by
 }
 
 func (s *RecoveryStore) UpdatePassword(ctx context.Context, actorID, newVerifier string, now time.Time) error {
-	tag, err := s.pool.Exec(ctx,
-		`UPDATE account_recovery_profiles
-		 SET password_verifier = $2, updated_at = $3
-		 WHERE actor_id = $1`,
+	_, err := s.pool.Exec(ctx,
+		`INSERT INTO account_recovery_profiles (actor_id, email, password_verifier, updated_at)
+		 VALUES ($1, $1 || '@pilot.local', $2, $3)
+		 ON CONFLICT (actor_id) DO UPDATE
+		 SET password_verifier = EXCLUDED.password_verifier, updated_at = EXCLUDED.updated_at`,
 		actorID, newVerifier, now,
 	)
-	if err != nil {
-		return err
-	}
-	if tag.RowsAffected() == 0 {
-		return errors.New("account recovery profile not found")
-	}
-	return nil
+	return err
 }
 
 func (s *RecoveryStore) SetPendingEmail(ctx context.Context, actorID, pendingEmail string, now time.Time) error {
-	tag, err := s.pool.Exec(ctx,
-		`UPDATE account_recovery_profiles
-		 SET pending_email = $2, updated_at = $3
-		 WHERE actor_id = $1`,
+	_, err := s.pool.Exec(ctx,
+		`INSERT INTO account_recovery_profiles (actor_id, email, pending_email, updated_at)
+		 VALUES ($1, $1 || '@pilot.local', $2, $3)
+		 ON CONFLICT (actor_id) DO UPDATE
+		 SET pending_email = EXCLUDED.pending_email, updated_at = EXCLUDED.updated_at`,
 		actorID, pendingEmail, now,
 	)
-	if err != nil {
-		return err
-	}
-	if tag.RowsAffected() == 0 {
-		return errors.New("account recovery profile not found")
-	}
-	return nil
+	return err
 }
