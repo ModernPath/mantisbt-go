@@ -44,6 +44,8 @@ def seed(dsn, schema):
 def stored_relationships(dsn, schema):
     return json.loads(projects.psql(dsn, f"""
         SELECT jsonb_build_object(
+            'participants', (SELECT jsonb_agg(id ORDER BY id) FROM {schema}.issues
+                WHERE id IN ('{SOURCE}', '{SIBLING}')),
             'edges', (SELECT coalesce(jsonb_agg(jsonb_build_array(
                 id, source_issue_id, target_issue_id, relationship_type, version
             ) ORDER BY source_issue_id,target_issue_id), '[]'::jsonb) FROM {schema}.issue_relationships),
@@ -143,11 +145,13 @@ def test_issue_relationship_journey(page, base, password, dsn, schema):
     with page.expect_response(lambda response: response.request.method == "DELETE" and response.url.endswith(f"/relationships/{edge_id}")) as removed:
         dialog.get_by_role("button", name="Remove relationship", exact=True).click()
     assert removed.value.status == 204, removed.value.status
+    expect(page.locator("#issue-inspector").get_by_role("heading", name=SOURCE_TITLE)).to_be_visible()
     expect(page.locator("[data-issue-relationships]").get_by_role("link", name=SIBLING_TITLE)).to_have_count(0)
     relationship_row(page, UNRELATED_TITLE, "Related to")
     assignment.open_issue(page, base, SIBLING, SIBLING_TITLE)
     expect(page.locator("[data-issue-relationships]").get_by_role("link", name=SOURCE_TITLE)).to_have_count(0)
     final = stored_relationships(dsn, schema)
+    assert final["participants"] == sorted((SOURCE, SIBLING)), final
     assert final["edges"] == [retained], final
     assert final["activity"] == added + changed + [
         [SOURCE, SIBLING, assignment.MANAGER, "relationship_removed", 3, None],

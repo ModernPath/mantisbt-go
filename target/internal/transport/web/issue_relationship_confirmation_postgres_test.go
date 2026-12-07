@@ -13,8 +13,7 @@ import (
 	projectpostgres "mantisbtmodern.local/pilot/internal/projects/postgres"
 )
 
-// Epic 944 R1: issue and edge admission are tested through the real HTTPS route
-// with the PostgreSQL writer and independent state readback.
+// TestCase ca16202a-2583-49f4-98c5-667b7130a48c.
 func TestIssueRelationshipPostgresRemovalConfirmationRefusals(t *testing.T) {
 	db, from := noteFixture(t)
 	to, unrelated := workspaceFixtureID(802), workspaceFixtureID(803)
@@ -47,19 +46,40 @@ func TestIssueRelationshipPostgresRemovalConfirmationRefusals(t *testing.T) {
 		}
 		return envelope.Proof
 	}
+	snapshot := func() string {
+		t.Helper()
+		var state string
+		if err := db.admin.QueryRow(ctx, `SELECT jsonb_build_array(
+			(SELECT jsonb_agg(to_jsonb(i) ORDER BY i.id) FROM issues i),
+			(SELECT jsonb_agg(to_jsonb(r) ORDER BY r.id) FROM issue_relationships r),
+			(SELECT jsonb_agg(to_jsonb(a) ORDER BY a.id) FROM issue_relationship_activity a)
+		)::text`).Scan(&state); err != nil {
+			t.Fatal(err)
+		}
+		return state
+	}
 	deleteRequest := func(target, origin, proof string, want int) string {
 		t.Helper()
-		status, _, body := send(http.MethodDelete, target, db.session, "", http.Header{
-			"Origin": {origin}, relationshipProofHeader: {proof},
-		})
+		before := snapshot()
+		headers := http.Header{relationshipProofHeader: {proof}}
+		if origin != "" {
+			headers.Set("Origin", origin)
+		}
+		status, _, body := send(http.MethodDelete, target, db.session, "", headers)
 		if status != want || strings.Contains(body, "Queue issue 802") {
 			t.Fatalf("DELETE %s returned %d %q, want %d without sibling metadata", target, status, body, want)
+		}
+		if want != http.StatusNoContent && snapshot() != before {
+			t.Fatalf("refused DELETE %s changed an issue, edge, or activity", target)
 		}
 		return body
 	}
 	proof := getProof()
+	deleteRequest(path, "", proof, http.StatusForbidden)
 	deleteRequest(path, "https://different-origin.invalid", proof, http.StatusForbidden)
 	deleteRequest(path, testOrigin, "bad-proof", http.StatusForbidden)
+	wrongEdge := issueRelationshipPath(from) + "/" + workspaceFixtureID(804)
+	deleteRequest(wrongEdge, testOrigin, proof, http.StatusForbidden)
 	wrongParent := issueRelationshipPath(unrelated) + "/" + edgeID
 	deleteRequest(wrongParent, testOrigin, proof, http.StatusForbidden)
 	status, _, missing := send(http.MethodGet, wrongParent+"/confirmation", db.session, "", http.Header{})
@@ -71,6 +91,8 @@ func TestIssueRelationshipPostgresRemovalConfirmationRefusals(t *testing.T) {
 	}
 	deleteRequest(path, testOrigin, proof, http.StatusConflict)
 	proof = getProof()
+	db.exec(t, `UPDATE project_members SET role_level=25 WHERE project_id=$1 AND actor_id=$2`, pilotProject, firstActor)
+	deleteRequest(path, testOrigin, proof, http.StatusForbidden)
 	db.exec(t, `UPDATE project_members SET role_level=55 WHERE project_id=$1 AND actor_id=$2`, pilotProject, firstActor)
 	db.exec(t, `UPDATE issues SET status='resolved',legacy_status=80 WHERE id=$1`, from)
 	deleteRequest(path, testOrigin, proof, http.StatusForbidden)
@@ -78,6 +100,10 @@ func TestIssueRelationshipPostgresRemovalConfirmationRefusals(t *testing.T) {
 	db.exec(t, `UPDATE issues SET visibility='private',reporter_id=$2 WHERE id=$1`, to, secondActor)
 	if hidden := deleteRequest(path, testOrigin, proof, http.StatusNotFound); hidden != missing {
 		t.Fatalf("hidden sibling differed from a missing relation: %q and %q", hidden, missing)
+	}
+	status, _, hidden := send(http.MethodGet, path+"/confirmation", db.session, "", http.Header{})
+	if status != http.StatusNotFound || hidden != missing {
+		t.Fatalf("hidden sibling confirmation = %d, want uniform unavailable", status)
 	}
 	db.exec(t, `UPDATE issues SET visibility='public' WHERE id=$1`, to)
 	// The operator can hold an existing pair before reconciliation. Neither a
@@ -98,5 +124,10 @@ func TestIssueRelationshipPostgresRemovalConfirmationRefusals(t *testing.T) {
 	if err := db.admin.QueryRow(ctx, `SELECT version, (SELECT count(*) FROM issue_relationship_activity)
 		FROM issue_relationships WHERE id=$1::uuid`, edgeID).Scan(&version, &events); err != nil || version != 2 || events != 4 {
 		t.Fatalf("refusal changed the edge or attribution: version=%d events=%d err=%v", version, events, err)
+	}
+	db.exec(t, "DELETE FROM issue_relationship_quarantine WHERE source_issue_id=$1 AND target_issue_id=$2", from, to)
+	deleteRequest(path, testOrigin, getProof(), http.StatusNoContent)
+	if removed := deleteRequest(path, testOrigin, proof, http.StatusNotFound); removed != missing {
+		t.Fatalf("removed relationship differed from an unavailable relationship: %q and %q", removed, missing)
 	}
 }
