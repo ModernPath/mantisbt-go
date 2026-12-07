@@ -15,17 +15,29 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"mantisbtmodern.local/pilot/internal/app"
 	"mantisbtmodern.local/pilot/internal/identity"
 	"mantisbtmodern.local/pilot/internal/issues"
 	reportstore "mantisbtmodern.local/pilot/internal/issues/postgres"
+	"mantisbtmodern.local/pilot/internal/operations"
 	projectstore "mantisbtmodern.local/pilot/internal/projects/postgres"
 	queuestore "mantisbtmodern.local/pilot/internal/reporting/postgres"
 	"mantisbtmodern.local/pilot/internal/transport/web"
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "migrate" {
+		if len(os.Args) != 3 {
+			log.Fatal("usage: mantis migrate plan|apply")
+		}
+		if err := operations.RunMigration(context.Background(), os.Stdout, os.Args[2], os.Getenv("MANTIS_MIGRATION_DATABASE_URL"), os.Getenv("MANTIS_APPLICATION_SCHEMA")); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+
 	listen := flag.String("listen", "127.0.0.1:8443", "HTTPS listen address")
 	authority := flag.String("authority", "localhost:8443", "canonical browser Host including any nondefault port")
 	cert := flag.String("tls-cert", "", "TLS certificate file")
@@ -51,13 +63,10 @@ func main() {
 	handler := web.New(sessions, *authority, origin)
 	if databaseURL := os.Getenv("MANTIS_PILOT_DATABASE_URL"); databaseURL != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		pool, err := pgxpool.New(ctx, databaseURL)
-		if err == nil {
-			err = pool.Ping(ctx)
-		}
+		pool, err := openReadyDatabase(ctx, databaseURL, os.Getenv("MANTIS_APPLICATION_SCHEMA"))
 		cancel()
 		if err != nil {
-			log.Fatal("could not connect to pilot database")
+			log.Fatal(err)
 		}
 		defer pool.Close()
 		reader := projectstore.New(pool)
@@ -124,6 +133,55 @@ func main() {
 		TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12},
 	}
 	log.Fatal(server.ListenAndServeTLS(*cert, *key))
+}
+
+var errRuntimeSchema = errors.New("the runtime connection's effective PostgreSQL search_path or schema does not match MANTIS_APPLICATION_SCHEMA")
+
+func openReadyDatabase(ctx context.Context, dsn, expected string) (*pgxpool.Pool, error) {
+	if err := operations.ValidateSchemaName(expected); err != nil {
+		return nil, err
+	}
+	config, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		return nil, errors.New("invalid MANTIS_PILOT_DATABASE_URL")
+	}
+	if config.ConnConfig.RuntimeParams["search_path"] != expected {
+		return nil, errors.New("the runtime connection must set the expected PostgreSQL search_path explicitly")
+	}
+	config.AfterConnect = func(ctx context.Context, conn *pgx.Conn) error {
+		if err := operations.CheckSchema(ctx, conn, expected); err != nil {
+			return errRuntimeSchema
+		}
+		return nil
+	}
+	pool, err := pgxpool.NewWithConfig(ctx, config)
+	if err != nil {
+		return nil, errors.New("could not initialize the application database pool")
+	}
+	err = checkReadyDatabase(ctx, pool, expected)
+	if err != nil {
+		pool.Close()
+		return nil, err
+	}
+	return pool, nil
+}
+
+func checkReadyDatabase(ctx context.Context, pool *pgxpool.Pool, expected string) error {
+	tx, err := pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		if errors.Is(err, errRuntimeSchema) {
+			return errRuntimeSchema
+		}
+		return errors.New("could not connect to the application database for readiness")
+	}
+	defer tx.Rollback(ctx)
+	if err := operations.CheckRuntime(ctx, tx, expected); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return errors.New("could not complete the application database readiness check")
+	}
+	return nil
 }
 
 func browserOrigin(authority string) (string, error) {
