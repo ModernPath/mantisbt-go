@@ -149,7 +149,7 @@ func TestAttachmentContentPostgresAuthorization(t *testing.T) {
 	if got := get(t, noteLink, db.otherSession, 404); got != unavailable {
 		t.Fatal("removed attachment remains readable")
 	}
-	db.exec(t, "UPDATE issue_notes SET retired_at=now() WHERE id=$1", note)
+	db.exec(t, "UPDATE issue_notes SET note='', retired_at=now(), version=version+1 WHERE id=$1", note)
 	for _, path := range []string{inspector, issueDetailPath + issue} {
 		view := get(t, path, db.otherSession, 200)
 		if strings.Contains(view, "2025-02-") || strings.Contains(view, "attachment_removed") ||

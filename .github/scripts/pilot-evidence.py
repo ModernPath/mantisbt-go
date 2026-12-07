@@ -77,6 +77,11 @@ def read_results(scratch):
         ["tests/parity/attachment_upload.py"],
         ["tests/parity/attachment_upload.py", "--break-expectation", "atomic-batch-refusal"],
         ["tests/browser/attachment_journey.py", "inspector-download"],
+        ["tests/browser/attachment_journey.py", "configured-picker"],
+        ["tests/browser/attachment_journey.py", "remove"],
+        ["tests/browser/attachment_journey.py", "remove", "--break-expectation", "sibling-preservation"],
+        ["tests/browser/attachment_journey.py", "forms"],
+        ["tests/browser/attachment_journey.py", "forms", "--break-expectation", "ordinary-picker-attachment"],
     ):
         if sum(command["argv"] == required for command in browser) != 1:
             raise RuntimeError(f"Expected one successful runner receipt for {required!r}.")

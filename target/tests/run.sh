@@ -64,6 +64,11 @@ python3 tests/parity/attachment_download.py --break-expectation private-note-vis
 python3 tests/browser/attachment_journey.py inspector-download
 python3 tests/parity/attachment_upload.py
 python3 tests/parity/attachment_upload.py --break-expectation atomic-batch-refusal
+python3 tests/browser/attachment_journey.py configured-picker
+python3 tests/browser/attachment_journey.py remove
+python3 tests/browser/attachment_journey.py remove --break-expectation sibling-preservation
+python3 tests/browser/attachment_journey.py forms
+python3 tests/browser/attachment_journey.py forms --break-expectation ordinary-picker-attachment
 
 python3 tests/browser/report_replay.py
 python3 tests/browser/report_replay.py --break-expectation summary

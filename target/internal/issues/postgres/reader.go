@@ -193,6 +193,10 @@ func (r *IssueReader) history(ctx context.Context, tx pgx.Tx, cte string, args [
 			return nil, issues.ErrIssueProjection
 		}
 		event.Actor = actor
+		if event.OccurredAt != nil {
+			occurredAt := event.OccurredAt.UTC()
+			event.OccurredAt = &occurredAt
+		}
 		history = append(history, event)
 	}
 	return history, rows.Err()
