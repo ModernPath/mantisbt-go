@@ -1,0 +1,25 @@
+{
+  "browser": {
+    "assignment_history_actor": "fixture_reviewer",
+    "assignment_http": 302,
+    "automatic_assigned_status": 50,
+    "editable_issue_update_http": 302,
+    "ineligible_handler_not_in_selector": true,
+    "readonly_and_peer_denied": true,
+    "saved_summary_description_priority_and_history": true,
+    "stale_form_http": 400,
+    "stale_write_left_row_and_history_unchanged": true,
+    "stored_handler": "demo_reporter"
+  },
+  "legacy_reference": "3c2f93d64fee9783154415b1aee99f733818601e",
+  "rest": {
+    "current_etag_http": 200,
+    "response_etag_matched_followup_read": true,
+    "stale_etag_http": 412,
+    "stale_response_included_current_etag": true,
+    "stale_write_left_row_and_history_unchanged": true
+  },
+  "soap": {
+    "read_back_same_issue_with_updated_summary_and_category": true
+  }
+}
