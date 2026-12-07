@@ -83,6 +83,59 @@ schema, packaged ledger and runtime privileges before binding HTTPS. Open
 the existing sign-in flow. The automated demo in `tests/run.sh --demo` provisions
 its own isolated database and applies the same packaged migrations.
 
+## Back up, restore and verify a deployment
+
+`mantis recovery` proves that a backup restores to the same content before the
+restored copy takes traffic. It runs as the migration role with
+`MANTIS_MIGRATION_DATABASE_URL` and `MANTIS_APPLICATION_SCHEMA`, and runs
+`pg_dump` from `MANTIS_PG_DUMP`, else from `PATH`. Use the PostgreSQL client
+of the server's major version.
+
+1. The database administrator creates the migration role and the runtime role
+   in the target cluster, and an empty database in which the migration role
+   may create schemas (`GRANT CREATE ON DATABASE <db> TO <migration role>`).
+   Roles belong to the cluster, not to the backup.
+2. Write the manifest and the backup with one command while the application
+   keeps running:
+
+   ```sh
+   ./mantis recovery manifest --out recovery.json --backup recovery.dump
+   ```
+
+   It reads the schema in one read-only snapshot: the migration ledger, each
+   table's record count and content digest, and each stored attachment's size
+   and SHA-256. In the same snapshot it runs `pg_dump --format=custom` of the
+   schema. The connection settings reach `pg_dump` in its environment, not on
+   its command line. Both files appear only when both succeed. The manifest
+   holds names, counts, IDs and digests, no content; keep it with the backup
+   under the same access.
+3. Restore as the migration role, with owners and grants as dumped:
+
+   ```sh
+   pg_restore --single-transaction --exit-on-error --dbname=<empty database> recovery.dump
+   ```
+
+   A missing role fails the restore as one transaction.
+4. Point `MANTIS_MIGRATION_DATABASE_URL` at the restored database and verify:
+
+   ```sh
+   ./mantis recovery verify --manifest recovery.json
+   ```
+
+   It requires the packaged migration ledger, as startup does, then compares
+   the ledger, every table and every attachment. It prints one `matched` line
+   per table and one for the attachments, or names each differing table and
+   attachment ID, and writes nothing.
+5. Start the application against the restored database and check
+   `GET /readyz`.
+
+Both commands exit 0 on success, 1 on a failed check or a difference (with the
+diagnostics category, such as `unreachable`, `schema mismatch` or
+`ledger mismatch`) and 2 on usage or an unreadable manifest. A deploy is rolled
+back by restoring the pre-upgrade backup: there are no down-migrations, and an
+older artifact refuses a schema whose ledger is ahead of it. Recovery
+objectives, backup scheduling and retention are not set here.
+
 ## Legacy scheduled work and extensions
 
 The artifact carries the inventory of the legacy installation's scheduled
