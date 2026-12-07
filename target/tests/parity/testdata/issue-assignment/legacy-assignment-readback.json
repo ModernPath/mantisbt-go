@@ -1,0 +1,18 @@
+{
+  "browser": {
+    "assignment_http": 302,
+    "ineligible_handler_not_in_selector": true,
+    "peer_assignment_control_absent": true,
+    "redirect_visible_handler": "demo_reporter",
+    "refreshed_issue_http": 200,
+    "refreshed_visible_handler": "demo_reporter"
+  },
+  "database": {
+    "assignment_history_actor": "fixture_reviewer",
+    "assignment_history_handler": "demo_reporter",
+    "automatic_assigned_status": 50,
+    "stored_handler": "demo_reporter"
+  },
+  "issue_id": 701,
+  "legacy_reference": "3c2f93d64fee9783154415b1aee99f733818601e"
+}
