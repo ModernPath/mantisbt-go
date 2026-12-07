@@ -1,0 +1,28 @@
+{
+  "configured_max_bytes": 128,
+  "legacy_reference": "3c2f93d64fee9783154415b1aee99f733818601e",
+  "rest": {
+    "eligible_override_http": 201,
+    "empty_upload_http": 400,
+    "exact_decoded_bytes_and_metadata": true,
+    "ineligible_effective_reporter_http": 403,
+    "missing_issue_http": 404,
+    "one_invalid_file_refused_entire_batch": true,
+    "read_only_issue_http": 403,
+    "stored_uploader": "authenticated caller",
+    "unauthorized_override_http": 403
+  },
+  "soap": {
+    "exact_limit_bytes_stored": true,
+    "faults": [
+      "bad_credentials",
+      "byte_limit",
+      "duplicate",
+      "extension",
+      "private_issue",
+      "threshold"
+    ],
+    "matching_record_id": true
+  },
+  "storage": "PostgreSQL database"
+}

@@ -28,22 +28,30 @@ type HistoryEvent struct {
 	NoteID string `json:"-"`
 }
 
+type AttachmentSummary struct {
+	ID        string `json:"id"`
+	Filename  string `json:"filename"`
+	MediaType string `json:"media_type"`
+	ByteCount int    `json:"byte_count"`
+}
+
 type Details struct {
-	ID                    string         `json:"id"`
-	Project               IssueProject   `json:"project"`
-	Category              string         `json:"category"`
-	Reporter              string         `json:"reporter"`
-	Summary               string         `json:"summary"`
-	Description           string         `json:"description"`
-	StepsToReproduce      string         `json:"steps_to_reproduce"`
-	AdditionalInformation string         `json:"additional_information"`
-	Status                string         `json:"status"`
-	Resolution            string         `json:"resolution"`
-	Visibility            string         `json:"visibility"`
-	History               []HistoryEvent `json:"history"`
-	Notes                 []Note         `json:"-"`
-	CanCreateNote         bool           `json:"-"`
-	CanCreatePrivateNote  bool           `json:"-"`
+	ID                    string              `json:"id"`
+	Project               IssueProject        `json:"project"`
+	Category              string              `json:"category"`
+	Reporter              string              `json:"reporter"`
+	Summary               string              `json:"summary"`
+	Description           string              `json:"description"`
+	StepsToReproduce      string              `json:"steps_to_reproduce"`
+	AdditionalInformation string              `json:"additional_information"`
+	Status                string              `json:"status"`
+	Resolution            string              `json:"resolution"`
+	Visibility            string              `json:"visibility"`
+	History               []HistoryEvent      `json:"history"`
+	Attachments           []AttachmentSummary `json:"attachments,omitempty"`
+	Notes                 []Note              `json:"-"`
+	CanCreateNote         bool                `json:"-"`
+	CanCreatePrivateNote  bool                `json:"-"`
 }
 
 type ProfileReader interface {

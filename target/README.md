@@ -84,6 +84,11 @@ If provisioning uses blanket table SELECT grants, revoke SELECT on that
 table before starting the service. The default owner and other-user edit
 thresholds are Developer (55) and use the owning project's note policies.
 
+Give the runtime login direct SELECT on `issue_attachments` for issue
+detail and downloads. The Inspector and the download route both check
+current issue and note access. The download serves the stored bytes as a
+file attachment. This read path needs no attachment table write grants.
+
 `MANTIS_PILOT_COMPAT_PAGE_SIZE` selects the configured compatibility page
 size and defaults to 20. Use 0 for all results. `MANTIS_PILOT_COMPAT_STICKY`
 enables sticky-first ordering. `MANTIS_PILOT_COMPAT_TAG_SEPARATOR`

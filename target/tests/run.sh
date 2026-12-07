@@ -55,6 +55,8 @@ python3 tests/browser/workspace_compatibility.py
 python3 tests/browser/note_journey.py
 python3 tests/browser/note_replay.py
 python3 tests/browser/note_replay.py --break-expectation acting-editor
+python3 tests/parity/attachment_download.py
+python3 tests/parity/attachment_download.py --break-expectation private-note-visibility
 
 python3 tests/browser/report_replay.py
 python3 tests/browser/report_replay.py --break-expectation summary

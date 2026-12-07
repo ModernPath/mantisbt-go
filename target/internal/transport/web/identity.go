@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"mantisbtmodern.local/pilot/internal/identity"
+	"mantisbtmodern.local/pilot/internal/issues"
 	"mantisbtmodern.local/pilot/internal/projects"
 	"mantisbtmodern.local/pilot/internal/reporting"
 )
@@ -45,6 +46,7 @@ type Server struct {
 	compatibilityFilters *compatibilityEndpoints
 	navigation           issueNavigation
 	issueDetails         IssueDetailsReader
+	attachmentReader     issues.AttachmentReader
 	noteCreate           *noteCreateHandler
 	noteEdit             *noteEditHandler
 }
@@ -68,6 +70,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if issue, note, found := noteEditSegments(r.RequestURI); found {
 		s.editIssueNote(w, r, issue, note)
+		return
+	}
+	if issue, attachment, found := attachmentContentSegments(r.RequestURI); found {
+		s.attachmentContent(w, r, issue, attachment)
 		return
 	}
 	if rawID, found := issueDetailSegment(r.RequestURI); found {

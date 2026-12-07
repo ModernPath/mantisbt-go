@@ -21,7 +21,7 @@ exec "$PILOT_EVIDENCE_GO" "$@"
 """
 PYTHON_WRAPPER = """#!/usr/bin/env bash
 set -euo pipefail
-if [[ $# -gt 0 && "$1" == tests/browser/* ]]; then
+if [[ $# -gt 0 && ( "$1" == tests/browser/* || "$1" == tests/parity/attachment_download.py ) ]]; then
     result=0
     "$PILOT_EVIDENCE_PYTHON" "$@" || result=$?
     "$PILOT_EVIDENCE_PYTHON" "$PILOT_EVIDENCE_RUN/receipt.py" "$result" "$@"
@@ -71,6 +71,12 @@ def read_results(scratch):
     browser = read_lines(scratch / "browser.jsonl")
     if not outcomes or not browser or any(command["exit_code"] for command in browser):
         raise RuntimeError("The runner did not produce successful Go and browser evidence.")
+    for required in (
+        ["tests/parity/attachment_download.py"],
+        ["tests/parity/attachment_download.py", "--break-expectation", "private-note-visibility"],
+    ):
+        if sum(command["argv"] == required for command in browser) != 1:
+            raise RuntimeError(f"Expected one successful runner receipt for {required!r}.")
     return {
         "go_tests": [
             {"package": package, "test": test, "outcome": result}
