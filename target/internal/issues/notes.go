@@ -24,6 +24,7 @@ type NoteDraft struct {
 	Body          string
 	Visibility    string
 	SubmissionKey string
+	Attachments   ParentAttachmentBatch
 }
 
 type NoteCreation struct {

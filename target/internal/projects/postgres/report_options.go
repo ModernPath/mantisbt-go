@@ -12,10 +12,15 @@ var errMissingDefaults = errors.New("reporting project has no configured initial
 
 // SR-326-0: read current authorization, configuration and eligibility in one statement.
 func (r *Reader) ReportOptions(ctx context.Context, actor, projectID string) (projects.ReportOptions, error) {
+	return ReportOptionsIn(ctx, r.pool, actor, projectID)
+}
+
+// ReportOptionsIn applies the Projects eligibility rules inside a caller-owned transaction.
+func ReportOptionsIn(ctx context.Context, query projects.Query, actor, projectID string) (projects.ReportOptions, error) {
 	if actor == "" || !id.IsCanonical(projectID) {
 		return projects.ReportOptions{}, projects.ErrUnavailable
 	}
-	rows, err := r.pool.Query(ctx, `
+	rows, err := query.Query(ctx, `
 		SELECT p.id::text, p.name, p.initial_status, p.initial_resolution, p.initial_visibility, c.id::text, c.name
 		FROM projects p
 		LEFT JOIN project_categories c ON c.project_id=p.id AND c.enabled AND c.default_handler_id IS NULL

@@ -68,6 +68,8 @@ CREATE TRIGGER issue_attachments_guard_membership BEFORE INSERT OR UPDATE OR DEL
 FOR EACH ROW EXECUTE FUNCTION issue_attachment_guard_policy_write('project', 'project_id');
 CREATE TRIGGER issue_attachments_guard_project BEFORE INSERT OR UPDATE OR DELETE ON projects
 FOR EACH ROW EXECUTE FUNCTION issue_attachment_guard_policy_write('project', 'id');
+CREATE TRIGGER issue_attachments_guard_category BEFORE INSERT OR UPDATE OR DELETE ON project_categories
+FOR EACH ROW EXECUTE FUNCTION issue_attachment_guard_policy_write('project', 'project_id');
 CREATE TRIGGER issue_attachments_guard_issue_policy BEFORE INSERT OR UPDATE OR DELETE ON project_issue_read_policies
 FOR EACH ROW EXECUTE FUNCTION issue_attachment_guard_policy_write('project', 'project_id');
 CREATE TRIGGER issue_attachments_guard_note_policy BEFORE INSERT OR UPDATE OR DELETE ON issue_note_policies

@@ -178,22 +178,31 @@ func existingAttachmentUpload(ctx context.Context, tx pgx.Tx, actor string, draf
 }
 
 func saveAttachmentUpload(ctx context.Context, tx pgx.Tx, actor string, draft issues.AttachmentUploadDraft, files []issues.AttachmentContent, fingerprint [32]byte) (issues.AttachmentUploadResult, error) {
-	result := issues.AttachmentUploadResult{Files: make([]issues.AttachmentReceipt, 0, len(files))}
+	receipts, err := saveAttachmentFiles(ctx, tx, actor, draft.IssueID, draft.NoteID, files)
+	if err != nil {
+		return issues.AttachmentUploadResult{}, err
+	}
+	result := issues.AttachmentUploadResult{Files: receipts}
+	_, err = tx.Exec(ctx, `INSERT INTO issue_attachment_upload_receipts (actor_id,submission_key,issue_id,note_id,fingerprint,result)
+		VALUES ($1,$2,$3::uuid,NULLIF($4,'')::uuid,$5,$6::jsonb)`, actor, draft.SubmissionKey, draft.IssueID, draft.NoteID, fingerprint[:], result)
+	return result, err
+}
+
+func saveAttachmentFiles(ctx context.Context, tx pgx.Tx, actor, issueID, noteID string, files []issues.AttachmentContent) ([]issues.AttachmentReceipt, error) {
+	receipts := make([]issues.AttachmentReceipt, 0, len(files))
 	for _, file := range files {
 		receipt := issues.AttachmentReceipt{Filename: file.Filename, MediaType: file.MediaType, ByteCount: len(file.Bytes)}
 		err := tx.QueryRow(ctx, `INSERT INTO issue_attachments (issue_id,note_id,uploader_id,filename,media_type,byte_count,bytes)
 			VALUES ($1::uuid,NULLIF($2,'')::uuid,$3,$4,$5,$6,$7) RETURNING id::text`,
-			draft.IssueID, draft.NoteID, actor, file.Filename, file.MediaType, len(file.Bytes), file.Bytes).Scan(&receipt.ID)
+			issueID, noteID, actor, file.Filename, file.MediaType, len(file.Bytes), file.Bytes).Scan(&receipt.ID)
 		if err != nil {
-			return issues.AttachmentUploadResult{}, err
+			return nil, err
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO issue_attachment_activity (issue_id,note_id,actor_id,event_type)
-			VALUES ($1::uuid,NULLIF($2,'')::uuid,$3,'attachment_uploaded')`, draft.IssueID, draft.NoteID, actor); err != nil {
-			return issues.AttachmentUploadResult{}, err
+			VALUES ($1::uuid,NULLIF($2,'')::uuid,$3,'attachment_uploaded')`, issueID, noteID, actor); err != nil {
+			return nil, err
 		}
-		result.Files = append(result.Files, receipt)
+		receipts = append(receipts, receipt)
 	}
-	_, err := tx.Exec(ctx, `INSERT INTO issue_attachment_upload_receipts (actor_id,submission_key,issue_id,note_id,fingerprint,result)
-		VALUES ($1,$2,$3::uuid,NULLIF($4,'')::uuid,$5,$6::jsonb)`, actor, draft.SubmissionKey, draft.IssueID, draft.NoteID, fingerprint[:], result)
-	return result, err
+	return receipts, nil
 }

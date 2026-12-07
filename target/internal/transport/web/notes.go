@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -17,7 +18,7 @@ import (
 	"mantisbtmodern.local/pilot/internal/reporting"
 )
 
-const maxNoteFormBytes = 1 << 20
+const maxNoteFormBytes = issues.NoteFormScalarBytes
 
 type noteCreateHandler struct {
 	service issues.NoteCreator
@@ -26,6 +27,11 @@ type noteCreateHandler struct {
 
 type noteCreateForm struct {
 	Action, Token, SubmissionKey string
+	Attachments                  *issues.AttachmentUploadPolicy
+}
+
+type noteAttachmentPolicyReader interface {
+	NoteAttachmentFormPolicy(ctx context.Context, actor, issueID string) (issues.AttachmentUploadPolicy, error)
 }
 
 func (s *Server) AttachNoteCreation(service issues.NoteCreator) error {
@@ -89,23 +95,43 @@ func (s *Server) createIssueNote(w http.ResponseWriter, r *http.Request, issue s
 		return
 	}
 	media, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if err != nil || len(r.Header.Values("Content-Type")) != 1 || media != "application/x-www-form-urlencoded" ||
-		(len(params) != 0 && (len(params) != 1 || !strings.EqualFold(params["charset"], "UTF-8"))) {
+	if err != nil || len(r.Header.Values("Content-Type")) != 1 {
 		writeIssueError(w, http.StatusUnsupportedMediaType, "unsupported_form")
 		return
 	}
-	if r.Body == nil {
-		writeIssueError(w, http.StatusBadRequest, "invalid_note_form")
+	var form url.Values
+	var attachments issues.ParentAttachmentBatch
+	switch {
+	case media == "multipart/form-data":
+		var status int
+		form, attachments, status = readParentAttachmentMultipart(w, r, maxNoteFormBytes, issues.NoteFormScalarParts)
+		if status != 0 {
+			writeIssueError(w, status, "invalid_note_form")
+			return
+		}
+	case media == "application/x-www-form-urlencoded" &&
+		(len(params) == 0 || (len(params) == 1 && strings.EqualFold(params["charset"], "UTF-8"))):
+		if r.Body == nil {
+			writeIssueError(w, http.StatusBadRequest, "invalid_note_form")
+			return
+		}
+		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxNoteFormBytes))
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			writeIssueError(w, http.StatusRequestEntityTooLarge, "note_form_too_large")
+			return
+		}
+		var parseErr error
+		form, parseErr = url.ParseQuery(string(body))
+		if err != nil || parseErr != nil {
+			writeIssueError(w, http.StatusBadRequest, "invalid_note_form")
+			return
+		}
+	default:
+		writeIssueError(w, http.StatusUnsupportedMediaType, "unsupported_form")
 		return
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxNoteFormBytes))
-	var tooLarge *http.MaxBytesError
-	if errors.As(err, &tooLarge) {
-		writeIssueError(w, http.StatusRequestEntityTooLarge, "note_form_too_large")
-		return
-	}
-	form, parseErr := url.ParseQuery(string(body))
-	if err != nil || parseErr != nil || !validNoteCreateFields(form) {
+	if !validNoteCreateFields(form) {
 		writeIssueError(w, http.StatusBadRequest, "invalid_note_form")
 		return
 	}
@@ -122,7 +148,7 @@ func (s *Server) createIssueNote(w http.ResponseWriter, r *http.Request, issue s
 	}
 
 	result, err := s.noteCreate.service.CreateNote(r.Context(), actor, issues.NoteDraft{
-		IssueID: issue, Body: form.Get("note"), Visibility: form.Get("visibility"), SubmissionKey: key,
+		IssueID: issue, Body: form.Get("note"), Visibility: form.Get("visibility"), SubmissionKey: key, Attachments: attachments,
 	})
 	switch {
 	case errors.Is(err, issues.ErrIssueUnavailable):
@@ -131,6 +157,14 @@ func (s *Server) createIssueNote(w http.ResponseWriter, r *http.Request, issue s
 		writeIssueError(w, http.StatusForbidden, "note_read_only")
 	case errors.Is(err, issues.ErrNoteForbidden):
 		writeIssueError(w, http.StatusForbidden, "note_forbidden")
+	case errors.Is(err, issues.ErrAttachmentUploadForbidden):
+		writeIssueError(w, http.StatusForbidden, "attachment_upload_forbidden")
+	case errors.Is(err, issues.ErrAttachmentUnavailable):
+		writeIssueError(w, http.StatusNotFound, "issue_unavailable")
+	case errors.Is(err, issues.ErrAttachmentUploadTooLarge):
+		writeIssueError(w, http.StatusRequestEntityTooLarge, "attachment_upload_too_large")
+	case errors.Is(err, issues.ErrInvalidAttachmentUpload):
+		writeIssueError(w, http.StatusUnprocessableEntity, "invalid_attachment")
 	case errors.Is(err, issues.ErrNoteConflict):
 		writeIssueError(w, http.StatusConflict, "submission_conflict")
 	case errors.Is(err, issues.ErrInvalidNote):

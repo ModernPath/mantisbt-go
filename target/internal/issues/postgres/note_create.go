@@ -37,9 +37,41 @@ func (r *IssueReader) CreateNote(ctx context.Context, actor string, draft issues
 		_ = tx.Rollback(cleanup)
 	}()
 
+	var guardedProject string
+	if len(draft.Attachments.Files) != 0 {
+		err := tx.QueryRow(ctx, `SELECT project_id::text FROM issues WHERE id=$1::uuid`, draft.IssueID).Scan(&guardedProject)
+		if errors.Is(err, pgx.ErrNoRows) {
+			err = issues.ErrIssueUnavailable
+		}
+		if err != nil {
+			return issues.NoteCreation{}, err
+		}
+		if err := LockAttachmentAuthorization(ctx, tx, actor, guardedProject); err != nil {
+			return issues.NoteCreation{}, err
+		}
+	}
 	scope, cte, args, err := r.lockNoteIssue(ctx, tx, actor, draft.IssueID)
 	if err != nil {
 		return issues.NoteCreation{}, err
+	}
+	var files []issues.AttachmentContent
+	if guardedProject != "" {
+		if scope.projectID != guardedProject {
+			return issues.NoteCreation{}, issues.ErrIssueUnavailable
+		}
+		if err := scope.authorize(draft.Visibility); err != nil {
+			return issues.NoteCreation{}, err
+		}
+		policy, err := readAttachmentUploadPolicy(ctx, tx, cte, args, actor, "")
+		if err != nil {
+			return issues.NoteCreation{}, err
+		}
+		var fileDigest [32]byte
+		files, fileDigest, err = draft.Attachments.Process(policy, draft.SubmissionKey, issues.NoteFormScalarBytes, issues.NoteFormScalarParts)
+		if err != nil {
+			return issues.NoteCreation{}, err
+		}
+		fingerprint = issues.ParentAttachmentFingerprint(fingerprint, fileDigest)
 	}
 	result := issues.NoteCreation{ProjectID: scope.projectID}
 	var previous []byte
@@ -82,11 +114,38 @@ func (r *IssueReader) CreateNote(ctx context.Context, actor string, draft issues
 		draft.IssueID, created); err != nil {
 		return issues.NoteCreation{}, err
 	}
+	if len(files) != 0 {
+		if _, err := saveAttachmentFiles(ctx, tx, actor, draft.IssueID, result.ID, files); err != nil {
+			return issues.NoteCreation{}, err
+		}
+	}
 	if _, err := tx.Exec(ctx, `INSERT INTO issue_note_receipts (actor_id, issue_id, submission_key, fingerprint, note_id)
 		VALUES ($1, $2::uuid, $3, $4, $5::uuid)`, actor, draft.IssueID, draft.SubmissionKey, fingerprint[:], result.ID); err != nil {
 		return issues.NoteCreation{}, err
 	}
 	return result, tx.Commit(ctx)
+}
+
+// NoteAttachmentFormPolicy supplies the picker limits to an already-authorized note composer.
+func (r *IssueReader) NoteAttachmentFormPolicy(ctx context.Context, actor, issueID string) (issues.AttachmentUploadPolicy, error) {
+	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return issues.AttachmentUploadPolicy{}, err
+	}
+	defer rollbackNoteTransaction(tx)
+	cte, args, err := r.AuthorizedIssues(ctx, tx, actor, "", issues.ReadDetail)
+	if err != nil {
+		return issues.AttachmentUploadPolicy{}, err
+	}
+	policy, err := readAttachmentUploadPolicy(ctx, tx, cte, append(args, issueID), actor, "")
+	if err != nil {
+		return issues.AttachmentUploadPolicy{}, err
+	}
+	policy.Limits, err = policy.ParentFormLimits(issues.NoteFormScalarBytes, issues.NoteFormScalarParts)
+	if err != nil {
+		return issues.AttachmentUploadPolicy{}, err
+	}
+	return policy, tx.Commit(ctx)
 }
 
 type noteIssueScope struct {
