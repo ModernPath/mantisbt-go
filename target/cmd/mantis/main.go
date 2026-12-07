@@ -26,6 +26,7 @@ import (
 	projectstore "mantisbtmodern.local/pilot/internal/projects/postgres"
 	queuestore "mantisbtmodern.local/pilot/internal/reporting/postgres"
 	"mantisbtmodern.local/pilot/internal/transport/api"
+	"mantisbtmodern.local/pilot/internal/transport/compat"
 	"mantisbtmodern.local/pilot/internal/transport/web"
 )
 
@@ -67,6 +68,7 @@ func main() {
 	}
 	handler := web.New(sessions, *authority, origin)
 	var native *api.Server
+	var compatAdapter *compat.Server
 	if databaseURL := os.Getenv("MANTIS_PILOT_DATABASE_URL"); databaseURL != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		pool, err := openReadyDatabase(ctx, databaseURL, os.Getenv("MANTIS_APPLICATION_SCHEMA"))
@@ -149,9 +151,10 @@ func main() {
 		tokens := identity.NewTokenService(sessions, identitystore.NewTokenStore(pool), app.TokenProjects{Reader: reader}, nil)
 		handler.AttachAPITokens(tokens)
 		native = api.New(tokens, app.TokenScope{Projects: reader}, *authority)
+		compatAdapter = compat.New(tokens, app.TokenScope{Projects: reader}, issueReader, issues.NewReporting(app.ReportingProjects{Reader: reader}, reportstore.New(pool)), queue, *authority, compat.Config{}, time.Now)
 	}
 	server := &http.Server{
-		Addr: *listen, Handler: api.Mount(handler, native),
+		Addr: *listen, Handler: compat.Mount(api.Mount(handler, native), compatAdapter),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,
 		WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second,
 		TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12},
