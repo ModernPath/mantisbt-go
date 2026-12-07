@@ -30,7 +30,7 @@ def main():
                 try:
                     context = browser.new_context(ignore_https_errors=True)
                     page = context.new_page()
-                    # UR-275 criterion 2535f78c-fa8e-5ac0-ad45-6d766a2f67b1, TestCase 13bea992-fe6f-4d51-818d-99fabf9790a3.
+                    # UR-275 criterion 2535f78c-fa8e-5ac0-ad45-6d766a2f67b1, TestCase 13bea992-fe6f-4da4-a49a-960c7531f383.
                     expect_root_redirect(page, base, "/workspace/sign-in")
                     expect(page.get_by_role("button", name="Sign in", exact=True)).to_be_visible()
                     page.get_by_label("Username").fill("pilot")
