@@ -18,7 +18,7 @@ go run ./cmd/mantis -listen 127.0.0.1:8443 -authority localhost:8443 \
 ```
 
 Open `https://localhost:8443/workspace/sign-in`. The accounts file is an array
-with `id`, `username`, optional `display_name`, `bcrypt` and `enabled` fields.
+with `id`, `username`, optional `display_name`, `bcrypt`, `enabled` and optional `protected` fields.
 Use disposable accounts with bcrypt cost 12. Generate the certificate and
 verification material outside the repository. The pilot stores sessions in
 memory and expires them after eight hours.
@@ -53,10 +53,23 @@ Under the migration role, load synthetic projects, memberships and categories
 for the disposable demo. Give the runtime login the application permissions
 directly. The baseline uses schema `USAGE`, table `SELECT`, issue and history
 inserts, submission-receipt inserts, usage of the history identity sequence,
-and `INSERT (actor_id, scope, filter)` plus `UPDATE (filter)` on
-`workspace_working_filters`. Keep schema ownership and `CREATE`, application
+`INSERT (actor_id, scope, filter)` plus `UPDATE (filter)` on
+`workspace_working_filters`, and `INSERT`, `DELETE` plus
+`UPDATE (last_used_at)` on `api_tokens`. Keep schema ownership and `CREATE`, application
 object ownership, table `TRIGGER`, and migration-ledger write privileges with
 the migration side. The runtime login needs no role memberships.
+
+## API tokens
+
+With the database configured, a signed-in account owner manages personal API
+tokens at `https://localhost:8443/workspace/account/api-tokens`. A token
+carries projects, the operations `issue-read` and `issue-report`, and an
+optional expiry, a UTC date and time. The value is shown once; only its
+SHA-256 digest is stored. The native API under `/api/` accepts only
+`Authorization: Bearer <token>`: `POST /api/v1/users/me/token` creates a token
+no wider and no longer-lived than the presenting one, and
+`DELETE /api/v1/users/me/token/{token_id}` revokes one of the owner's tokens.
+An account with `"protected": true` in the accounts file cannot manage tokens.
 
 Set `MANTIS_PILOT_DATABASE_URL` to the runtime connection and launch the same
 binary with the HTTPS arguments shown above. The application checks the

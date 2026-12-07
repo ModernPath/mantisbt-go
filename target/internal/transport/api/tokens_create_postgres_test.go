@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -58,7 +59,7 @@ func TestTokenCreateStoresOnlyDigestAndMetadata(t *testing.T) {
 	f := openTokenFixture(t)
 	var logs bytes.Buffer
 	log.SetOutput(&logs)
-	t.Cleanup(func() { log.SetOutput(nil) })
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
 	session := f.signIn(t, "owner")
 	now := f.clock.Now()
 

@@ -52,6 +52,11 @@ python3 tests/browser/root_entry.py
 python3 tests/browser/projects.py
 MANTIS_PILOT_QUEUE_FILTER_INTEGRATED=1 python3 tests/browser/workspace_queue.py
 python3 tests/browser/workspace_compatibility.py
+python3 tests/browser/api_tokens.py
+python3 tests/browser/api_tokens_replay.py
+for token_case in unused-label revoke-status owner-only; do
+  python3 tests/browser/api_tokens_break.py "$token_case"
+done
 
 python3 tests/browser/report_replay.py
 python3 tests/browser/report_replay.py --break-expectation summary

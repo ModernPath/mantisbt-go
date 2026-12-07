@@ -18,6 +18,7 @@ var requiredStores = []string{
 	"reporting_queue_settings", "legacy_actor_aliases", "issue_notes", "issue_tags",
 	"issue_tag_links", "issue_relationships", "issue_custom_filter_fields", "issue_custom_filter_values",
 	"workspace_filter_policies", "workspace_working_filters", "workspace_named_filters",
+	"api_tokens", // SR-351-0 c:13d5366f
 }
 
 // CheckRuntime verifies the schema, migration ledger and runtime privileges

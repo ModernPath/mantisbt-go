@@ -100,6 +100,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.report(w, r)
 	case projectsPath:
 		s.projectChooser(w, r, "", "")
+	case apiTokensPath:
+		s.apiTokens(w, r, false)
+	case apiTokenRevokePath:
+		s.apiTokens(w, r, true)
 	case workspacePath:
 		if r.Method != http.MethodGet {
 			methodNotAllowed(w, "GET")

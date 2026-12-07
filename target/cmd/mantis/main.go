@@ -19,11 +19,13 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"mantisbtmodern.local/pilot/internal/app"
 	"mantisbtmodern.local/pilot/internal/identity"
+	identitystore "mantisbtmodern.local/pilot/internal/identity/postgres"
 	"mantisbtmodern.local/pilot/internal/issues"
 	reportstore "mantisbtmodern.local/pilot/internal/issues/postgres"
 	"mantisbtmodern.local/pilot/internal/operations"
 	projectstore "mantisbtmodern.local/pilot/internal/projects/postgres"
 	queuestore "mantisbtmodern.local/pilot/internal/reporting/postgres"
+	"mantisbtmodern.local/pilot/internal/transport/api"
 	"mantisbtmodern.local/pilot/internal/transport/web"
 )
 
@@ -61,6 +63,7 @@ func main() {
 		log.Fatal(err)
 	}
 	handler := web.New(sessions, *authority, origin)
+	var native *api.Server
 	if databaseURL := os.Getenv("MANTIS_PILOT_DATABASE_URL"); databaseURL != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		pool, err := openReadyDatabase(ctx, databaseURL, os.Getenv("MANTIS_APPLICATION_SCHEMA"))
@@ -119,9 +122,13 @@ func main() {
 		if err := handler.AttachReporting(issues.NewReporting(app.ReportingProjects{Reader: reader}, reportstore.New(pool))); err != nil {
 			log.Fatal("could not initialize report form")
 		}
+		// Epic 965: Identity's API tokens for the settings page and the native API (EC-1).
+		tokens := identity.NewTokenService(sessions, identitystore.NewTokenStore(pool), app.TokenProjects{Reader: reader}, nil)
+		handler.AttachAPITokens(tokens)
+		native = api.New(tokens, app.TokenScope{Projects: reader}, *authority)
 	}
 	server := &http.Server{
-		Addr: *listen, Handler: handler,
+		Addr: *listen, Handler: api.Mount(handler, native),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,
 		WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second,
 		TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12},
