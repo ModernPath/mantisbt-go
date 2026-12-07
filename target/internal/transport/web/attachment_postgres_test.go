@@ -316,19 +316,59 @@ func (f attachmentUploadFixture) assertActivityVisibility(t *testing.T, session 
 func TestAttachmentUploadPostgresAtomicRetries(t *testing.T) {
 	f := newAttachmentUploadFixture(t)
 	files := []issues.IncomingAttachment{{Filename: "one.txt", Bytes: []byte("one")}, {Filename: "two.txt", Bytes: []byte("two")}}
-	failed := f.lookupProof(t, uploadIssueA, "", f.session, 200)
+	failed := f.lookupProof(t, uploadIssueA, uploadNote, f.session, 200)
 	data, encoding := uploadTestBody(t, failed, files, nil)
+	f.exec(t, "CREATE SEQUENCE fixture_second_upload_fault; GRANT USAGE ON fixture_second_upload_fault TO "+f.role)
 	f.exec(t, `CREATE FUNCTION reject_second_upload() RETURNS trigger LANGUAGE plpgsql AS $$
 		BEGIN
-			IF EXISTS (SELECT 1 FROM issue_attachment_activity WHERE issue_id=NEW.issue_id) THEN RAISE EXCEPTION 'fixture second event fault'; END IF;
+			IF (SELECT count(*) FROM issue_attachments WHERE issue_id=NEW.issue_id AND note_id=NEW.note_id) = 2 AND
+			   (SELECT count(*) FROM issue_attachment_activity WHERE issue_id=NEW.issue_id AND note_id=NEW.note_id) = 1 THEN
+				PERFORM nextval('fixture_second_upload_fault');
+				RAISE EXCEPTION 'fixture second event fault';
+			END IF;
 			RETURN NEW;
 		END $$;
 		CREATE TRIGGER reject_second_upload BEFORE INSERT ON issue_attachment_activity FOR EACH ROW EXECUTE FUNCTION reject_second_upload();`)
-	f.assertPost(t, uploadIssueA, f.session, data, encoding, false, 500)
+	if body := f.assertPost(t, uploadIssueA, f.session, data, encoding, false, 500); bytes.Contains(body, []byte("fixture second event fault")) {
+		t.Fatal("upload error exposed the database failure")
+	}
+	// A sequence update survives transaction rollback and distinguishes this trigger's
+	// second-file failure from unrelated failures that also return a generic 500.
+	var faultReached bool
+	if err := f.admin.QueryRow(context.Background(), "SELECT is_called AND last_value=1 FROM fixture_second_upload_fault").Scan(&faultReached); err != nil || !faultReached {
+		t.Fatalf("the second file activity trigger did not reach its fault: %v", err)
+	}
 	f.assertCounts(t, 0, 0, 0)
 	f.exec(t, `DROP TRIGGER reject_second_upload ON issue_attachment_activity`)
 
+	type activity struct{ issue, note, actor, event string }
+	assertActivity := func(want map[activity]int) {
+		t.Helper()
+		rows, err := f.admin.Query(context.Background(), `SELECT issue_id::text,COALESCE(note_id::text,''),actor_id,event_type
+			FROM issue_attachment_activity`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		got := make(map[activity]int)
+		for rows.Next() {
+			var row activity
+			if err := rows.Scan(&row.issue, &row.note, &row.actor, &row.event); err != nil {
+				t.Fatal(err)
+			}
+			got[row]++
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("stored upload activity = %+v, want %+v", got, want)
+		}
+	}
+	noteActivity := activity{uploadIssueA, uploadNote, firstActor, "attachment_uploaded"}
+
 	type outcome struct {
+		issue  string
 		status int
 		body   []byte
 		err    error
@@ -343,7 +383,7 @@ func TestAttachmentUploadPostgresAtomicRetries(t *testing.T) {
 			go func() {
 				<-start
 				status, body, err := f.send(http.MethodPost, issueDetailPath+request.issue+"/attachments", f.session, request.contentType, request.body, false)
-				ready <- outcome{status, body, err}
+				ready <- outcome{request.issue, status, body, err}
 			}()
 		}
 		close(start)
@@ -354,9 +394,11 @@ func TestAttachmentUploadPostgresAtomicRetries(t *testing.T) {
 		t.Fatalf("identical retries = %+v", identical)
 	}
 	f.assertCounts(t, 2, 2, 1)
+	assertActivity(map[activity]int{noteActivity: len(files)})
 	conflicted, conflictedType := uploadTestBody(t, failed, []issues.IncomingAttachment{{Filename: "one.txt", Bytes: []byte("changed")}}, nil)
 	f.assertPost(t, uploadIssueA, f.session, conflicted, conflictedType, false, 409)
 	f.assertCounts(t, 2, 2, 1)
+	assertActivity(map[activity]int{noteActivity: len(files)})
 
 	key := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{1}, 32))
 	signed := func(issue string) preparedAttachmentUpload {
@@ -368,16 +410,24 @@ func TestAttachmentUploadPostgresAtomicRetries(t *testing.T) {
 	second, secondEncoding := uploadTestBody(t, signed(uploadIssueB), files, nil)
 	race := concurrent(uploadIssueA, uploadIssueB, first, second, firstEncoding, secondEncoding)
 	statuses := map[int]int{}
+	var winningParent string
 	for _, outcome := range race {
 		if outcome.err != nil {
 			t.Fatal(outcome.err)
 		}
 		statuses[outcome.status]++
+		if outcome.status == 201 {
+			winningParent = outcome.issue
+		}
 	}
 	if !reflect.DeepEqual(statuses, map[int]int{201: 1, 409: 1}) {
 		t.Fatalf("cross-parent results = %v. Want one commit and one conflict", statuses)
 	}
 	f.assertCounts(t, 4, 4, 2)
+	assertActivity(map[activity]int{
+		noteActivity: len(files),
+		{winningParent, "", firstActor, "attachment_uploaded"}: len(files),
+	})
 }
 
 type attachmentTestPolicyConnection interface {
