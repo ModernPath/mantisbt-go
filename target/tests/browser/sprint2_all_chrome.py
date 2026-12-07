@@ -124,6 +124,7 @@ def run_admin_and_workspace_checks(base: str, password: str) -> None:
         page.goto(f"{base}/workspace/summary?project={projects.PUBLIC_PROJECT}")
         assert "Issue summary" in page.content(), "963: missing Issue summary page on /workspace/summary"
         assert "By severity" in page.content(), "963: missing By severity section"
+        assert f'href="/workspace?project={projects.PUBLIC_PROJECT}"' in page.content(), "963: missing project drill-through link"
         page.goto(f"{base}/workspace/reports/summary?project={projects.PUBLIC_PROJECT}")
         assert "Issue summary" in page.content(), "963: missing Issue summary page"
         assert "By severity" in page.content(), "963: missing By severity section"
@@ -132,6 +133,8 @@ def run_admin_and_workspace_checks(base: str, password: str) -> None:
             raise RuntimeError("963 break did not fail")
         except AssertionError:
             pass
+        page.click(f"a[href='/workspace?project={projects.PUBLIC_PROJECT}']")
+        page.wait_for_url(f"**/workspace?project={projects.PUBLIC_PROJECT}")
 
         # Epic 964: CSV export + break
         resp = page.request.get(f"{base}/workspace/exports/issues.csv?project={projects.PUBLIC_PROJECT}")
@@ -153,7 +156,7 @@ def main() -> None:
         with projects.database_fixture(dsn) as (schema, app_dsn):
             projects.psql(
                 urlunsplit(urlsplit(dsn)._replace(query="sslmode=disable")),
-                f"SET search_path TO {schema}; INSERT INTO site_roles (actor_id, site_role) VALUES ('fixture-pilot', 'site_administrator') ON CONFLICT (actor_id) DO UPDATE SET site_role = 'site_administrator'; INSERT INTO project_members (project_id, actor_id, role_level) VALUES ('{projects.PUBLIC_PROJECT}', 'fixture-pilot', 70) ON CONFLICT (project_id, actor_id) DO UPDATE SET role_level = 70;",
+                f"SET search_path TO {schema}; INSERT INTO site_roles (actor_id, site_role) VALUES ('fixture-pilot', 'site_administrator') ON CONFLICT (actor_id) DO UPDATE SET site_role = 'site_administrator'; INSERT INTO project_members (project_id, actor_id, role_level) VALUES ('{projects.PUBLIC_PROJECT}', 'fixture-pilot', 70) ON CONFLICT (project_id, actor_id) DO UPDATE SET role_level = 70; INSERT INTO issues (id, project_id, category_id, reporter_id, summary, description, steps, additional_information, status, resolution, visibility) VALUES ('99999999-2222-4222-8222-222222222222', '{projects.PUBLIC_PROJECT}', (SELECT id FROM project_categories WHERE project_id = '{projects.PUBLIC_PROJECT}' LIMIT 1), 'fixture-pilot', 'Chrome summary issue', 'desc', '', '', 'new', 'open', 'public') ON CONFLICT (id) DO NOTHING;",
             )
             with projects.running_server(Path(directory), password, app_dsn) as base:
                 run_admin_and_workspace_checks(base, password)

@@ -78,16 +78,35 @@ func TestSummaryDrillThroughPostgres(t *testing.T) {
 		t.Fatalf("expected 403 for reporter summary, got %d", rec.Code)
 	}
 
-	// Manager receives status, project drill-through link, and category breakdown.
-	req = httptest.NewRequest(http.MethodGet, "https://"+testAuthority+"/workspace/reports/summary?project="+projA, nil)
-	req.AddCookie(&http.Cookie{Name: sessionCookie, Value: mgrTok})
-	rec = httptest.NewRecorder()
-	srv.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected 200 for manager summary, got %d (%s)", rec.Code, rec.Body.String())
+	// Manager receives status, project, category, and severity breakdowns on /workspace/summary and /workspace/reports/summary.
+	for _, path := range []string{"/workspace/summary?project=" + projA, "/workspace/reports/summary?project=" + projA} {
+		req = httptest.NewRequest(http.MethodGet, "https://"+testAuthority+path, nil)
+		req.AddCookie(&http.Cookie{Name: sessionCookie, Value: mgrTok})
+		rec = httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("expected 200 for %s, got %d (%s)", path, rec.Code, rec.Body.String())
+		}
+		body := rec.Body.String()
+		if !strings.Contains(body, `href="/workspace?project=`+projA+`"`) ||
+			!strings.Contains(body, `data-summary-category="General"`) ||
+			!strings.Contains(body, `data-summary-severity="50"`) {
+			t.Fatalf("missing project/category/severity breakdown on %s: %s", path, body)
+		}
 	}
-	body := rec.Body.String()
-	if !strings.Contains(body, `href="/workspace?project=`+projA+`"`) || !strings.Contains(body, `data-summary-category="General"`) {
-		t.Fatalf("missing project drill-through link or category breakdown: %s", body)
+
+	// Follow drill-through links to /workspace and verify queue row parity.
+	for _, drillPath := range []string{
+		"/workspace?project=" + projA + "&status=new",
+		"/workspace?project=" + projA + "&category=General",
+		"/workspace?project=" + projA + "&severity=50",
+	} {
+		req = httptest.NewRequest(http.MethodGet, "https://"+testAuthority+drillPath, nil)
+		req.AddCookie(&http.Cookie{Name: sessionCookie, Value: mgrTok})
+		rec = httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Sum 1") {
+			t.Fatalf("expected matching queue row for %s, got %d", drillPath, rec.Code)
+		}
 	}
 }
