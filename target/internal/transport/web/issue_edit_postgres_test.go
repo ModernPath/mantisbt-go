@@ -53,6 +53,26 @@ func TestIssueEditPostgresProtectedHistoryAndAssignment(t *testing.T) {
 	if err != nil || preceding != "Fixture description" || edited != why || provenance != "earliest_available" || earlierActor != nil {
 		t.Fatalf("protected history = %q %q %q %v %v", preceding, edited, provenance, earlierActor, err)
 	}
+	var timestampBefore, timestampAfter string
+	if err := db.admin.QueryRow(ctx, `SELECT updated_at::text FROM issues WHERE id=$1`, issue).Scan(&timestampBefore); err != nil {
+		t.Fatal(err)
+	}
+	unchanged, err := reader.EditIssue(ctx, firstActor, issues.IssueEditDraft{IssueID: issue, Revision: 3, Summary: &summary})
+	if err != nil || unchanged.Revision != 3 {
+		t.Fatalf("unchanged patch advanced revision or failed: %+v %v", unchanged, err)
+	}
+	invalidPriority := 999
+	if _, err := reader.EditIssue(ctx, firstActor, issues.IssueEditDraft{IssueID: issue, Revision: 3, Priority: &invalidPriority}); !errors.Is(err, issues.ErrInvalidIssueEdit) {
+		t.Fatalf("unsupported priority = %v", err)
+	}
+	var eventsAfterNoop, priority int
+	err = db.admin.QueryRow(ctx, `SELECT updated_at::text, priority,
+		(SELECT count(*) FROM issue_history WHERE issue_id=i.id) FROM issues i WHERE id=$1`, issue).
+		Scan(&timestampAfter, &priority, &eventsAfterNoop)
+	if err != nil || timestampAfter != timestampBefore || priority != 30 || eventsAfterNoop != 2 {
+		t.Fatalf("unchanged or refused patch altered state: %q %q priority=%d events=%d err=%v", timestampBefore, timestampAfter, priority, eventsAfterNoop, err)
+	}
+
 	_, err = db.pool.Exec(ctx, `SELECT body FROM issue_field_revisions`)
 	var pgErr *pgconn.PgError
 	if !errors.As(err, &pgErr) || pgErr.Code != "42501" {
@@ -77,5 +97,15 @@ func TestIssueEditPostgresProtectedHistoryAndAssignment(t *testing.T) {
 		Scan(&revision, &previousDescription, &storedRevisions, &activity)
 	if err != nil || revision != 3 || previousDescription != why || storedRevisions != 2 || activity != 2 {
 		t.Fatalf("fault left partial state = %d %q %d %d %v", revision, previousDescription, storedRevisions, activity, err)
+	}
+}
+
+func TestIssueInspectorUsesImportedWorkflowIdentity(t *testing.T) {
+	db, issue := noteFixture(t)
+	db.exec(t, `UPDATE issues SET legacy_status=20, legacy_resolution=30 WHERE id=$1`, issue)
+	reader := issuepostgres.NewIssueReader(db.pool, projectpostgres.New(db.pool), app.IssueProfiles{Identity: db.server.sessions})
+	detail, err := reader.ReadIssue(context.Background(), firstActor, issue)
+	if err != nil || detail.Status != "feedback" || detail.Resolution != "reopened" {
+		t.Fatalf("Inspector workflow identity = %q %q, err=%v", detail.Status, detail.Resolution, err)
 	}
 }

@@ -142,14 +142,21 @@ func (r *IssueReader) ReadDetails(ctx context.Context, tx pgx.Tx, actor, project
 	detail.CanCreatePrivateNote = noteScope.authorize("private") == nil
 	state.role, state.projectID, state.status = noteScope.role, detail.Project.ID, detail.Status
 	state.reporter, state.resolution = reporterID, detail.Resolution
-	detail.Edit, err = r.issueEditControls(ctx, tx, state)
+	policy, err := r.readIssueWritePolicy(ctx, tx, state.projectID)
 	if err != nil {
 		return issues.Details{}, err
 	}
-	detail.Lifecycle, err = r.issueLifecycleControls(ctx, tx, actor, state)
+	if status, ok := policy.CurrentStatus(state.status, state.numericStatus); ok {
+		detail.Status = status.Key
+	}
+	if resolution, ok := policy.Lifecycle.CurrentResolution(state.resolution, state.numericResolution); ok {
+		detail.Resolution = resolution.Key
+	}
+	detail.Edit, err = r.issueEditControls(ctx, tx, policy, state)
 	if err != nil {
 		return issues.Details{}, err
 	}
+	detail.Lifecycle = issueLifecycleControls(policy, actor, state)
 	detail.Notes, err = r.readVisibleNotes(ctx, tx, cte, args, actor)
 	if err != nil {
 		return issues.Details{}, err

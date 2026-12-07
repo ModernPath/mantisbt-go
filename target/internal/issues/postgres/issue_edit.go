@@ -119,6 +119,9 @@ func (r *IssueReader) editIssue(ctx context.Context, actor string, draft issues.
 		return result, err
 	}
 	policy, err := policies.IssueWritePolicy(ctx, tx, state.projectID)
+	if errors.Is(err, projects.ErrInvalidIssueWritePolicy) {
+		return result, issues.ErrIssueEditForbidden
+	}
 	if err != nil {
 		return result, err
 	}

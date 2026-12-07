@@ -17,29 +17,33 @@ import (
 
 const issueHandlerPageSize = 25
 
-func (r *IssueReader) issueEditControls(ctx context.Context, tx pgx.Tx, state issueWriteState) (*issues.IssueEditControls, error) {
-	controls, policy, err := r.loadIssueEditControls(ctx, tx, state)
-	if err != nil || controls == nil || !controls.CanAssign {
-		return controls, err
+func (r *IssueReader) readIssueWritePolicy(ctx context.Context, tx pgx.Tx, projectID string) (projects.IssueWritePolicy, error) {
+	policies, ok := r.projects.(projects.IssueWritePolicies)
+	if !ok {
+		return projects.IssueWritePolicy{}, nil
+	}
+	policy, err := policies.IssueWritePolicy(ctx, tx, projectID)
+	if errors.Is(err, projects.ErrInvalidIssueWritePolicy) {
+		return projects.IssueWritePolicy{}, nil
+	}
+	return policy, err
+}
+
+func (r *IssueReader) issueEditControls(ctx context.Context, tx pgx.Tx, policy projects.IssueWritePolicy, state issueWriteState) (*issues.IssueEditControls, error) {
+	controls := r.issueEditPermissions(policy, state)
+	if controls == nil || !controls.CanAssign {
+		return controls, nil
 	}
 	page, err := r.issueHandlers(ctx, tx, state.projectID, policy.HandleThreshold, "", issues.IssueHandler{})
 	controls.Candidates, controls.NextCandidate = page.Candidates, page.Next
 	return controls, err
 }
 
-func (r *IssueReader) loadIssueEditControls(ctx context.Context, tx pgx.Tx, state issueWriteState) (*issues.IssueEditControls, projects.IssueWritePolicy, error) {
-	var policy projects.IssueWritePolicy
-	policies, ok := r.projects.(projects.IssueWritePolicies)
-	if !ok || state.role == nil || !state.role.Valid() {
-		return nil, policy, nil
-	}
-	policy, err := policies.IssueWritePolicy(ctx, tx, state.projectID)
-	if err != nil {
-		return nil, policy, err
-	}
+func (r *IssueReader) issueEditPermissions(policy projects.IssueWritePolicy, state issueWriteState) *issues.IssueEditControls {
 	status, ok := policy.CurrentStatus(state.status, state.numericStatus)
-	if !ok || (!policy.Precedes(status.Code, policy.ReadOnlyStatus) && *state.role < policy.ReadOnlyOverride) {
-		return nil, policy, nil
+	if !ok || state.role == nil || !state.role.Valid() ||
+		(!policy.Precedes(status.Code, policy.ReadOnlyStatus) && *state.role < policy.ReadOnlyOverride) {
+		return nil
 	}
 	controls := &issues.IssueEditControls{Revision: state.revision, Priority: state.priority,
 		CanEdit: *state.role >= policy.UpdateThreshold, CanAssign: *state.role >= policy.AssignThreshold}
@@ -47,7 +51,7 @@ func (r *IssueReader) loadIssueEditControls(ctx context.Context, tx pgx.Tx, stat
 	if controls.Assignee != "" {
 		controls.AssigneeName, _ = r.profiles.Username(controls.Assignee)
 	}
-	return controls, policy, nil
+	return controls
 }
 
 // Epic 942 A2: the ordinary selector and the write use the same owning-project
@@ -84,11 +88,11 @@ func (r *IssueReader) ListIssueHandlers(ctx context.Context, actor, issueID, que
 	if err != nil {
 		return issues.IssueHandlerPage{}, err
 	}
-	controls, policy, err := r.loadIssueEditControls(ctx, tx, state)
+	policy, err := r.readIssueWritePolicy(ctx, tx, state.projectID)
 	if err != nil {
 		return issues.IssueHandlerPage{}, err
 	}
-	if controls == nil || !controls.CanAssign {
+	if controls := r.issueEditPermissions(policy, state); controls == nil || !controls.CanAssign {
 		return issues.IssueHandlerPage{}, issues.ErrIssueEditForbidden
 	}
 	page, err := r.issueHandlers(ctx, tx, state.projectID, policy.HandleThreshold, query, cursor)
