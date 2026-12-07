@@ -66,6 +66,7 @@ func TestIssueMoveHTTPSAdmissionAndScopedDestinationResponse(t *testing.T) {
 		{"hidden issue", workspaceFixtureID(804), issues.ErrIssueUnavailable, 404, "issue_unavailable"},
 		{"missing issue", workspaceFixtureID(805), issues.ErrIssueUnavailable, 404, "issue_unavailable"},
 		{"note permission", workspaceFixtureID(806), issues.ErrNoteForbidden, 403, "issue_move_forbidden"},
+		{"read-only destination note", workspaceFixtureID(812), issues.ErrNoteReadOnly, 403, "issue_move_forbidden"},
 		{"stale revision", workspaceFixtureID(807), issues.ErrIssueMoveStale, 409, "issue_revision_stale"},
 		{"unverified mapping", workspaceFixtureID(808), issues.ErrIssueMoveMapping, 422, "issue_move_mapping_unavailable"},
 		{"unavailable capability", workspaceFixtureID(809), issues.ErrIssueMoveUnavailable, 503, "issue_move_unavailable"},

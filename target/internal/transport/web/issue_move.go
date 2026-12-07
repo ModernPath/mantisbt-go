@@ -202,7 +202,7 @@ func writeIssueMoveError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, issues.ErrIssueUnavailable):
 		writeIssueError(w, http.StatusNotFound, "issue_unavailable")
-	case errors.Is(err, issues.ErrIssueMoveForbidden), errors.Is(err, issues.ErrNoteForbidden):
+	case errors.Is(err, issues.ErrIssueMoveForbidden), errors.Is(err, issues.ErrNoteForbidden), errors.Is(err, issues.ErrNoteReadOnly):
 		writeIssueError(w, http.StatusForbidden, "issue_move_forbidden")
 	case errors.Is(err, issues.ErrIssueMoveStale):
 		writeIssueError(w, http.StatusConflict, "issue_revision_stale")
