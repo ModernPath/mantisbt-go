@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -232,5 +234,276 @@ func TestIssueMovePostgresWithholdsUnreadableDestinationReceipt(t *testing.T) {
 	err := operator.QueryRow(t.Context(), `SELECT project_id::text FROM issues WHERE id=$1`, attachmentIssue).Scan(&owner)
 	if err != nil || owner != moveTargetProject {
 		t.Fatalf("acknowledged move owner = %q, %v", owner, err)
+	}
+}
+
+type concurrentMovePolicies struct {
+	*issueMoveFixturePolicies
+	beforeMove, beforeResolve func(context.Context, projects.Query) error
+}
+
+func (p concurrentMovePolicies) IssueMoveDestination(ctx context.Context, tx projects.Query, actor string, scope issues.IssueMoveScope) (issues.IssueMoveDestination, error) {
+	if p.beforeMove != nil {
+		if err := p.beforeMove(ctx, tx); err != nil {
+			return issues.IssueMoveDestination{}, err
+		}
+	}
+	return p.issueMoveFixturePolicies.IssueMoveDestination(ctx, tx, actor, scope)
+}
+
+func (p concurrentMovePolicies) CheckLifecycleFields(ctx context.Context, tx projects.Query, _, _, _ string, _ projects.LifecycleFieldAction) (projects.LifecycleFieldDecision, error) {
+	if p.beforeResolve != nil {
+		if err := p.beforeResolve(ctx, tx); err != nil {
+			return projects.LifecycleFieldsUnverified, err
+		}
+	}
+	return projects.LifecycleFieldsAllowed, nil
+}
+
+func TestIssueMovePostgresSerializesChildOwnershipAgainstResolve(t *testing.T) {
+	for _, tc := range []struct {
+		name, parent, child  string
+		rawKind, childStatus int
+		moveFirst            bool
+	}{
+		{"move first", otherAttachmentIssue, attachmentIssue, 3, 50, true},
+		{"resolve first", attachmentIssue, otherAttachmentIssue, 2, 80, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			operator, runtime, metadata := prepareIssueMoveFixture(t)
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			attachmentExec(t, operator, `INSERT INTO issue_relationships(source_issue_id,target_issue_id,relationship_type)
+				VALUES ($1,$2,$3)`, attachmentIssue, otherAttachmentIssue, tc.rawKind)
+			childStatus := "in-progress"
+			if tc.moveFirst {
+				// Status 50 only passes the child threshold in its new owner.
+				attachmentExec(t, operator, `INSERT INTO project_issue_write_policies(project_id,lifecycle)
+					VALUES ($1,'{"resolved_status":50}')`, moveTargetProject)
+			} else {
+				childStatus = "resolved"
+				attachmentExec(t, operator, `UPDATE project_members SET role_level=70 WHERE project_id=$1 AND actor_id='maintainer'`,
+					attachmentProject)
+			}
+			attachmentExec(t, operator, `UPDATE issues SET status=$2,legacy_status=$3 WHERE id=$1`,
+				tc.child, childStatus, tc.childStatus)
+			reached := make(chan int32, 1)
+			proceed := make(chan struct{})
+			release := sync.OnceFunc(func() { close(proceed) })
+			defer release()
+			pauseUnderGuard := func(ctx context.Context, tx projects.Query) error {
+				var backend int32
+				if err := tx.QueryRow(ctx, `SELECT pg_backend_pid()`).Scan(&backend); err != nil {
+					return err
+				}
+				reached <- backend
+				select {
+				case <-proceed:
+					return nil
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+			}
+			policies := concurrentMovePolicies{issueMoveFixturePolicies: metadata}
+			if tc.moveFirst {
+				policies.beforeMove = pauseUnderGuard
+			} else {
+				policies.beforeResolve = pauseUnderGuard
+				policies.beforeMove = func(ctx context.Context, tx projects.Query) error {
+					var status int
+					var revision int64
+					if err := tx.QueryRow(ctx, `SELECT legacy_status,write_revision FROM issues WHERE id=$1`,
+						tc.parent).Scan(&status, &revision); err != nil {
+						return err
+					}
+					if status != 80 || revision != 2 {
+						return errors.New("move did not observe the winning parent transition")
+					}
+					return nil
+				}
+			}
+			reader := NewIssueReader(runtime, policies, nil)
+			move := func(result chan<- error) {
+				_, err := reader.MoveIssue(ctx, "maintainer", issues.IssueMoveDraft{
+					IssueID: tc.child, DestinationID: moveTargetProject, Revision: 1,
+				})
+				result <- err
+			}
+			resolve := func(result chan<- error) {
+				_, err := reader.ChangeIssueLifecycle(ctx, "maintainer", dependencyResolveDraft(tc.parent))
+				result <- err
+			}
+			moved, resolved := make(chan error, 1), make(chan error, 1)
+			if tc.moveFirst {
+				go move(moved)
+			} else {
+				go resolve(resolved)
+			}
+			var blocker int32
+			select {
+			case blocker = <-reached:
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			if tc.moveFirst {
+				go resolve(resolved)
+			} else {
+				go move(moved)
+			}
+			waitForLifecycleBlock(t, ctx, operator, blocker, "SELECT id::text FROM issues WHERE id=ANY%")
+			release()
+			for _, done := range []chan error{moved, resolved} {
+				select {
+				case err := <-done:
+					if err != nil {
+						t.Fatal(err)
+					}
+				case <-ctx.Done():
+					t.Fatal(ctx.Err())
+				}
+			}
+			var moveBeforeResolve bool
+			err := operator.QueryRow(ctx, `SELECT m.occurred_at < r.occurred_at FROM issue_move_events m
+				CROSS JOIN issue_lifecycle_events r WHERE m.issue_id=$1 AND r.issue_id=$2 AND r.event_kind='issue_resolved'`,
+				tc.child, tc.parent).Scan(&moveBeforeResolve)
+			if err != nil || moveBeforeResolve != tc.moveFirst {
+				t.Fatalf("committed move and Resolve order = %t, %v", moveBeforeResolve, err)
+			}
+		})
+	}
+}
+
+type concurrentMoveAttachmentPolicies struct {
+	concurrentMovePolicies
+	afterUploadLock func(context.Context, projects.Query) error
+	sourceReads     int
+}
+
+func (p *concurrentMoveAttachmentPolicies) ReadAccess(ctx context.Context, tx projects.Query, actor, projectID string) ([]projects.IssueReadAccess, error) {
+	access, err := p.Reader.ReadAccess(ctx, tx, actor, projectID)
+	if err != nil || actor != "former-source" || p.afterUploadLock == nil {
+		return access, err
+	}
+	p.sourceReads++
+	if p.sourceReads == 2 {
+		// Upload rechecks its source after taking the shared issue row lock.
+		err = p.afterUploadLock(ctx, tx)
+	}
+	return access, err
+}
+
+func TestIssueMovePostgresSerializesAnAttachmentUpload(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		moveFirst bool
+	}{{"upload first", false}, {"move first", true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			operator, runtime, metadata := prepareIssueMoveFixture(t)
+			role := pgx.Identifier{operator.Config().ConnConfig.RuntimeParams["search_path"] + "_writer"}.Sanitize()
+			attachmentExec(t, operator, `GRANT SELECT ON issue_attachment_upload_policies,issue_attachment_upload_receipts TO `+role)
+			attachmentExec(t, operator, `GRANT INSERT ON issue_attachments,issue_attachment_activity,issue_attachment_upload_receipts TO `+role)
+			attachmentExec(t, operator, `GRANT USAGE ON SEQUENCE issue_attachment_activity_id_seq TO `+role)
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			reached := make(chan int32, 1)
+			proceed := make(chan struct{})
+			release := sync.OnceFunc(func() { close(proceed) })
+			defer release()
+			pauseUnderGuard := func(ctx context.Context, tx projects.Query) error {
+				var backend int32
+				if err := tx.QueryRow(ctx, `SELECT pg_backend_pid()`).Scan(&backend); err != nil {
+					return err
+				}
+				reached <- backend
+				select {
+				case <-proceed:
+					return nil
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+			}
+			policy := &concurrentMoveAttachmentPolicies{concurrentMovePolicies: concurrentMovePolicies{issueMoveFixturePolicies: metadata}}
+			if tc.moveFirst {
+				policy.beforeMove = pauseUnderGuard
+			} else {
+				policy.afterUploadLock = pauseUnderGuard
+			}
+			reader := NewIssueReader(runtime, policy, nil)
+			const payload = "Committed upload bytes"
+			type uploadAnswer struct {
+				result issues.AttachmentUploadResult
+				err    error
+			}
+			moved, uploaded := make(chan error, 1), make(chan uploadAnswer, 1)
+			move := func() {
+				_, err := reader.MoveIssue(ctx, "maintainer", issues.IssueMoveDraft{
+					IssueID: attachmentIssue, DestinationID: moveTargetProject, Revision: 1,
+				})
+				moved <- err
+			}
+			upload := func() {
+				result, err := reader.UploadAttachments(ctx, "former-source", issues.AttachmentUploadDraft{
+					IssueID: attachmentIssue, SubmissionKey: "issue-move-racing-upload",
+					Files: []issues.IncomingAttachment{{Filename: "file.txt", Bytes: []byte(payload)}},
+				})
+				uploaded <- uploadAnswer{result, err}
+			}
+			if tc.moveFirst {
+				go move()
+			} else {
+				go upload()
+			}
+			var blocker int32
+			select {
+			case blocker = <-reached:
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			if tc.moveFirst {
+				go upload()
+				waitForLifecycleBlock(t, ctx, operator, blocker, "WITH authorized_issues AS%")
+			} else {
+				go move()
+				waitForLifecycleBlock(t, ctx, operator, blocker, "SELECT id::text FROM issues WHERE id=ANY%")
+			}
+			release()
+			select {
+			case err := <-moved:
+				if err != nil {
+					t.Fatal(err)
+				}
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			var outcome uploadAnswer
+			select {
+			case outcome = <-uploaded:
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			wantUpload := 0
+			if tc.moveFirst {
+				if len(outcome.result.Files) != 0 || !errors.Is(outcome.err, issues.ErrAttachmentUnavailable) {
+					t.Fatalf("old-project upload = %+v, %v", outcome.result, outcome.err)
+				}
+			} else {
+				if outcome.err != nil || len(outcome.result.Files) != 1 {
+					t.Fatalf("winning upload = %+v, %v", outcome.result, outcome.err)
+				}
+				file, err := reader.ReadAttachment(ctx, "maintainer", attachmentIssue, outcome.result.Files[0].ID)
+				if err != nil || string(file.Bytes) != payload || file.Filename != "file.txt" {
+					t.Fatalf("destination did not retain the winning file: %+v, %v", file, err)
+				}
+				wantUpload = 1
+			}
+			var files, receipts, activity int
+			err := operator.QueryRow(ctx, `SELECT
+				(SELECT count(*) FROM issue_attachments WHERE issue_id=$1),
+				(SELECT count(*) FROM issue_attachment_upload_receipts WHERE issue_id=$1),
+				(SELECT count(*) FROM issue_attachment_activity WHERE issue_id=$1)`, attachmentIssue).Scan(&files, &receipts, &activity)
+			if err != nil || files != wantUpload+1 || receipts != wantUpload || activity != wantUpload {
+				t.Fatalf("upload file/receipt/activity = %d/%d/%d, %v", files, receipts, activity, err)
+			}
+		})
 	}
 }
