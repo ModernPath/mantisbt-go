@@ -18,7 +18,12 @@ go run ./cmd/mantis -listen 127.0.0.1:8443 -authority localhost:8443 \
 ```
 
 Open `https://localhost:8443/workspace/sign-in`. The accounts file is an array
-with `id`, `username`, optional `display_name`, `bcrypt`, `enabled` and optional `protected` fields.
+with `id`, `username`, optional `display_name`, `bcrypt`, `enabled`, optional
+`protected` and optional `access_level` fields. A protected account may not
+manage API tokens. `access_level` is the account's global access
+level: 10, 25, 40, 55, 70 or 90. Any other value, including `0` or `null`,
+refuses startup. An enabled account with 90 (Administrator) may open the
+diagnostics pages; the level grants no project access.
 Use disposable accounts with bcrypt cost 12. Generate the certificate and
 verification material outside the repository. The pilot stores sessions in
 memory and expires them after eight hours.
@@ -77,6 +82,40 @@ schema, packaged ledger and runtime privileges before binding HTTPS. Open
 `https://localhost:8443/` to enter the workspace. A signed-out browser follows
 the existing sign-in flow. The automated demo in `tests/run.sh --demo` provisions
 its own isolated database and applies the same packaged migrations.
+
+## Diagnose a deployment
+
+An Administrator opens Installation Information at `/workspace/admin`, with
+links to Check Installation (`/workspace/admin/check`) and Database Statistics
+(`/workspace/admin/statistics`). Other signed-in actors receive 403; the pages
+exist only with a database configured. Check Installation runs the checks in
+the order configuration, database connection, application schema, migration
+ledger, runtime role and grants, required stores and attachments. A failed
+check stops the later families. It lists failed checks and warnings, and
+**Show passed tests** and **Show verbose error messages** add passing checks
+and error detail. One run stops after 300 seconds. Database Statistics counts
+the application stores and the migration ledger in one snapshot and stops
+after 10 seconds.
+
+Operators get the same output from the artifact, with the runtime URL and
+schema in the environment:
+
+```sh
+./mantis diagnose [--passed] [--verbose]   # exit 1 when the verdict is failed
+./mantis diagnose info                     # adds the schema and artifact path
+./mantis diagnose counts                   # exit 1 when a store failed or timed out
+```
+
+`GET /readyz` needs no session and must use the canonical host. It answers
+200 `ready` or 503 `not ready` from the startup readiness checks within 2
+seconds; concurrent probes share one check. Without a database it answers
+`ready`.
+
+Each running diagnostics page, readiness check or workspace request holds one
+pooled database connection. The pool defaults to the greater of 4 and the
+number of CPUs. Set `pool_max_conns` in `MANTIS_PILOT_DATABASE_URL` (for
+example `...&pool_max_conns=10`) above the number of diagnostics runs you
+expect at once, so that `/readyz` can still acquire a connection.
 
 Seed a verified actor's base role or owning-project membership role for the
 compatibility policy. The defaults are Reporter (25) for persistent or saved

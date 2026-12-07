@@ -23,20 +23,64 @@ var requiredStores = []string{
 	"api_tokens", // SR-351-0 c:13d5366f
 }
 
+// queryFailure is a readiness query that could not run; it is reported under
+// the unreachable category.
+type queryFailure struct{ message string }
+
+func (e queryFailure) Error() string { return e.message }
+
+// runtimeCheck is one startup readiness check, shared by startup, /readyz,
+// Check Installation and `mantis diagnose`. SR-355-0 c:49b23ba7
+type runtimeCheck struct {
+	family, name string
+	category     Category
+	run          func(ctx context.Context, tx pgx.Tx, expected string) error
+}
+
+func packagedTables() []string {
+	return append(slices.Clone(requiredStores), ledgerName)
+}
+
+// runtimeChecks run in the family order of the check sequence. SR-355-0 c:9f0b5686
+var runtimeChecks = []runtimeCheck{
+	{FamilySchema, CheckSchemaPath, CategorySchema, func(ctx context.Context, tx pgx.Tx, expected string) error {
+		return CheckSchema(ctx, tx, expected)
+	}},
+	{FamilyLedger, CheckLedger, CategoryLedger, func(ctx context.Context, tx pgx.Tx, _ string) error {
+		if err := CheckMigrationLedger(ctx, tx); err != nil {
+			return fmt.Errorf("migration ledger readiness: %w", err)
+		}
+		return nil
+	}},
+	{FamilyRuntime, CheckRuntimeRole, CategoryRole, func(ctx context.Context, tx pgx.Tx, expected string) error {
+		return checkRuntimeIdentity(ctx, tx, expected, packagedTables())
+	}},
+	{FamilyRuntime, CheckRuntimeLedgerGrants, CategoryGrant, func(ctx context.Context, tx pgx.Tx, expected string) error {
+		grants, err := readRuntimeGrants(ctx, tx, expected, packagedTables())
+		if err != nil {
+			return err
+		}
+		return grants.ledgerRefusal()
+	}},
+	{FamilyStores, CheckStoreGrants, CategoryGrant, func(ctx context.Context, tx pgx.Tx, expected string) error {
+		grants, err := readRuntimeGrants(ctx, tx, expected, packagedTables())
+		if err != nil {
+			return err
+		}
+		return grants.storeRefusal()
+	}},
+}
+
 // CheckRuntime verifies the schema, migration ledger and runtime privileges
-// using the caller's read-only, repeatable-read transaction.
+// using the caller's read-only, repeatable-read transaction, and returns the
+// first refusal.
 func CheckRuntime(ctx context.Context, tx pgx.Tx, expected string) error {
-	if err := CheckSchema(ctx, tx, expected); err != nil {
-		return err
+	for _, check := range runtimeChecks {
+		if err := check.run(ctx, tx, expected); err != nil {
+			return err
+		}
 	}
-	packagedTables := append(slices.Clone(requiredStores), ledgerName)
-	if err := checkRuntimeIdentity(ctx, tx, expected, packagedTables); err != nil {
-		return err
-	}
-	if err := CheckMigrationLedger(ctx, tx); err != nil {
-		return fmt.Errorf("migration ledger readiness: %w", err)
-	}
-	return checkRuntimeGrants(ctx, tx, expected, packagedTables)
+	return nil
 }
 
 func checkRuntimeIdentity(ctx context.Context, tx pgx.Tx, expected string, tables []string) error {
@@ -55,7 +99,7 @@ func checkRuntimeIdentity(ctx context.Context, tx pgx.Tx, expected string, table
 	FROM pg_catalog.pg_roles role CROSS JOIN pg_catalog.pg_namespace namespace
 	WHERE role.rolname = current_user AND namespace.nspname = $1`
 	if err := tx.QueryRow(ctx, statement, expected, tables).Scan(&dedicatedLogin, &membership, &ownsObjects, &createsSchemaObjects); err != nil {
-		return errors.New("unable to check the application runtime role")
+		return queryFailure{"unable to check the application runtime role"}
 	}
 	switch {
 	case !dedicatedLogin:
@@ -71,9 +115,13 @@ func checkRuntimeIdentity(ctx context.Context, tx pgx.Tx, expected string, table
 	}
 }
 
-func checkRuntimeGrants(ctx context.Context, tx pgx.Tx, expected string, tables []string) error {
-	var readableStores int
-	var canReadLedger, canWriteLedger, canCreateTrigger bool
+type runtimeGrants struct {
+	readableStores                                  int
+	canReadLedger, canWriteLedger, canCreateTrigger bool
+}
+
+func readRuntimeGrants(ctx context.Context, tx pgx.Tx, expected string, tables []string) (runtimeGrants, error) {
+	var g runtimeGrants
 	const statement = `SELECT
 		count(*) FILTER (WHERE relation.relname <> $3 AND grants.direct_select),
 		COALESCE(bool_or(relation.relname = $3 AND grants.direct_select), false),
@@ -92,19 +140,28 @@ func checkRuntimeGrants(ctx context.Context, tx pgx.Tx, expected string, tables 
 		) AS direct_select
 	) grants
 	WHERE namespace.nspname = $1 AND relation.relkind IN ('r', 'p') AND relation.relname = ANY($2::text[])`
-	if err := tx.QueryRow(ctx, statement, expected, tables, ledgerName).Scan(&readableStores, &canReadLedger, &canWriteLedger, &canCreateTrigger); err != nil {
-		return errors.New("unable to check the application runtime grants")
+	if err := tx.QueryRow(ctx, statement, expected, tables, ledgerName).Scan(&g.readableStores, &g.canReadLedger, &g.canWriteLedger, &g.canCreateTrigger); err != nil {
+		return g, queryFailure{"unable to check the application runtime grants"}
 	}
+	return g, nil
+}
+
+func (g runtimeGrants) ledgerRefusal() error {
 	switch {
-	case canWriteLedger:
+	case g.canWriteLedger:
 		return errors.New("the application runtime role must not have migration ledger write privileges")
-	case canCreateTrigger:
+	case g.canCreateTrigger:
 		return errors.New("the application runtime role must not have TRIGGER on packaged tables")
-	case !canReadLedger:
+	case !g.canReadLedger:
 		return errors.New("the application runtime role must have direct SELECT on the migration ledger")
-	case readableStores != len(requiredStores):
-		return errors.New("the application runtime role must have direct SELECT on all required application stores")
 	default:
 		return nil
 	}
+}
+
+func (g runtimeGrants) storeRefusal() error {
+	if g.readableStores != len(requiredStores) {
+		return errors.New("the application runtime role must have direct SELECT on all required application stores")
+	}
+	return nil
 }

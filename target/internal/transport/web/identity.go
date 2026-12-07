@@ -54,6 +54,8 @@ type Server struct {
 	noteEdit             *noteEditHandler
 	noteVisibility       *noteVisibilityHandler
 	noteDelete           *noteDeleteHandler
+	diagnostics          *diagnostics
+	readiness            Readiness
 }
 
 func New(sessions *identity.Service, authority, origin string) *Server {
@@ -140,6 +142,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.apiTokens(w, r, false)
 	case apiTokenRevokePath:
 		s.apiTokens(w, r, true)
+	case readinessPath:
+		s.readinessProbe(w, r)
+	case installationPath:
+		s.administratorOnly(w, r, s.installationInformation)
+	case checkInstallationPath:
+		s.administratorOnly(w, r, s.checkInstallation)
+	case databaseStatisticsPath:
+		s.administratorOnly(w, r, s.databaseStatistics)
 	case workspacePath:
 		if r.Method != http.MethodGet {
 			methodNotAllowed(w, "GET")
