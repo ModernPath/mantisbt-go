@@ -79,6 +79,7 @@ def database_fixture(dsn):
             GRANT INSERT (source_issue_id,target_issue_id,relationship_type), UPDATE (relationship_type,version), DELETE ON issue_relationships TO {role};
             GRANT INSERT ON issue_relationship_activity TO {role};
             GRANT EXECUTE ON FUNCTION issue_relationship_pair_quarantined(uuid,uuid) TO {role};
+            GRANT EXECUTE ON FUNCTION issue_dependency_has_unknown_relationship(uuid) TO {role};
             REVOKE SELECT ON issue_changes, issue_change_fields, issue_field_revisions, issue_lifecycle_events FROM {role};
             GRANT UPDATE (summary,description,steps,additional_information,priority,assignee_id,status,legacy_status,resolution,legacy_resolution,write_revision) ON issues TO {role};
             GRANT EXECUTE ON FUNCTION append_issue_change(uuid,bigint,text,timestamptz,jsonb,jsonb) TO {role};

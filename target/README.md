@@ -71,6 +71,9 @@ For status changes and reopen, grant column-level `UPDATE` on `resolution`
 and `legacy_resolution` and `EXECUTE` on
 `append_issue_lifecycle_event(uuid,bigint,text)`. Keep direct access to the
 private `issue_lifecycle_events` table with the provisioning role.
+Guarded Resolve and Close also need `SELECT` on
+`issue_relationship_projection` and `EXECUTE` on
+`issue_dependency_has_unknown_relationship(uuid)`.
 
 For relationship changes, grant runtime `SELECT` on `issue_relationships`,
 `issue_relationship_projection`, and `issue_relationship_activity`,

@@ -190,7 +190,7 @@ func (r *IssueReader) history(ctx context.Context, tx pgx.Tx, cte string, args [
 	rows, err := tx.Query(ctx, cte+`SELECT actor_id, event_type, note_id,
 		occurred_at FROM (
 		SELECT actor_id, event_type, '' AS note_id, created_at, id,
-			CASE WHEN event_type IN ('issue_edited','issue_status_changed','issue_reopened') THEN created_at END AS occurred_at
+			CASE WHEN event_type IN ('issue_edited','issue_status_changed','issue_resolved','issue_closed','issue_reopened') THEN created_at END AS occurred_at
 		FROM issue_history
 		WHERE issue_id=$4::uuid AND event_type <> 'note_deleted'
 		UNION ALL
