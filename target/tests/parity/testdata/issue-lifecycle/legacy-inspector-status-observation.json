@@ -1,0 +1,38 @@
+{
+  "legacy_reference": "3c2f93d64fee9783154415b1aee99f733818601e",
+  "ordinary_status_history": {
+    "actor": "fixture_reviewer",
+    "from": 10,
+    "to": 20
+  },
+  "ordinary_transition": {
+    "shown": "feedback",
+    "status": 20,
+    "submit_http": 302
+  },
+  "reporter_reopen": {
+    "ordinary_status_form_http": 403,
+    "other_reporter_reopen_http": 403,
+    "resolution": 30,
+    "shown": [
+      "feedback",
+      "reopened"
+    ],
+    "status": 20,
+    "submit_http": 302
+  },
+  "reporter_status_history": [
+    {
+      "actor": "fixture_peer",
+      "from": 80,
+      "to": 20
+    }
+  ],
+  "source_sha256": {
+    "workflow-a.json": "4b97a6de43e3b030b59a6c920384db23e52c9405cb6f776eff29b03fdd922313",
+    "workflow-b.json": "4b97a6de43e3b030b59a6c920384db23e52c9405cb6f776eff29b03fdd922313"
+  },
+  "status_options": [
+    20
+  ]
+}
