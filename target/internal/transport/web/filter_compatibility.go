@@ -54,6 +54,11 @@ func (s *Server) AttachCompatibilityFilters(config reporting.FilterConfig, store
 	if err := config.Validate(); err != nil {
 		return err
 	}
+	if ns, ok := store.(NamedViewStore); ok && s.namedViews == nil {
+		if err := s.AttachNamedViews(ns); err != nil {
+			return err
+		}
+	}
 	endpoints := &compatibilityEndpoints{server: s, config: config, store: store, reader: reader}
 	if _, err := rand.Read(endpoints.secret[:]); err != nil {
 		return err

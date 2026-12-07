@@ -12,7 +12,17 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
-const sessionLifetime = 8 * time.Hour
+const (
+	sessionLifetime     = 8 * time.Hour
+	recentProofLifetime = 5 * time.Minute
+)
+
+const (
+	// SiteRoleManager grants synthetic site-wide project management on public projects when no local role overrides it.
+	SiteRoleManager = "site_manager"
+	// SiteRoleAdministrator grants synthetic site-wide project administration, including private projects.
+	SiteRoleAdministrator = "site_administrator"
+)
 
 // Account is an enabled or disabled synthetic pilot identity.
 type Account struct {
@@ -21,6 +31,7 @@ type Account struct {
 	DisplayName string `json:"display_name"`
 	Verifier    string `json:"bcrypt"`
 	Enabled     bool   `json:"enabled"`
+	SiteRole    string `json:"site_role,omitempty"`
 }
 
 type session struct {
@@ -36,6 +47,7 @@ type Service struct {
 	dummy      []byte
 	mu         sync.Mutex
 	sessions   map[[sha256.Size]byte]session
+	proofs     map[[sha256.Size]byte]time.Time
 	ended      []func(SessionBinding)
 }
 
@@ -58,11 +70,20 @@ func New(accounts []Account, now func() time.Time) (*Service, error) {
 	s := &Service{
 		accounts: make(map[string]Account, len(accounts)), byUsername: make(map[string]Account, len(accounts)),
 		now: now, dummy: dummy, sessions: make(map[[sha256.Size]byte]session),
+		proofs: make(map[[sha256.Size]byte]time.Time),
 	}
 	for _, account := range accounts {
 		cost, err := bcrypt.Cost([]byte(account.Verifier))
 		if err != nil || cost != 12 || strings.TrimSpace(account.ID) == "" || strings.TrimSpace(account.Username) == "" {
 			return nil, errors.New("invalid pilot account configuration")
+		}
+		switch account.SiteRole {
+		case "", SiteRoleManager, SiteRoleAdministrator:
+		default:
+			return nil, errors.New("invalid pilot site role")
+		}
+		if !account.Enabled && account.SiteRole != "" {
+			return nil, errors.New("disabled pilot account cannot hold a site role")
 		}
 		if _, exists := s.accounts[account.ID]; exists {
 			return nil, errors.New("duplicate pilot account ID")
@@ -174,11 +195,89 @@ func (s *Service) OnSessionEnd(action func(SessionBinding)) {
 	s.ended = append(s.ended, action)
 }
 
+// SiteRole returns the synthetic site role for an enabled account.
+// SR-341-0
+func (s *Service) SiteRole(actorID string) (string, bool) {
+	account, exists := s.accounts[actorID]
+	if !exists || !account.Enabled {
+		return "", false
+	}
+	return account.SiteRole, true
+}
+
+// ConfirmRecentProof verifies the current session actor's password and records
+// a fixed five-minute recent proof bound to that session.
+// SR-341-0
+func (s *Service) ConfirmRecentProof(token, password string) bool {
+	if token == "" || len(password) == 0 || len(password) > 72 {
+		return false
+	}
+	key := sha256.Sum256([]byte(token))
+	s.mu.Lock()
+	entry, exists := s.sessions[key]
+	if !exists {
+		s.mu.Unlock()
+		return false
+	}
+	now := s.now()
+	if !now.Before(entry.expires) {
+		s.removeLocked(key)
+		s.mu.Unlock()
+		return false
+	}
+	s.mu.Unlock()
+
+	account, ok := s.accounts[entry.actorID]
+	if !ok || !account.Enabled {
+		return false
+	}
+	if bcrypt.CompareHashAndPassword([]byte(account.Verifier), []byte(password)) != nil {
+		return false
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	current, stillExists := s.sessions[key]
+	if !stillExists || current.actorID != entry.actorID || !s.now().Before(current.expires) {
+		return false
+	}
+	s.proofs[key] = s.now().Add(recentProofLifetime)
+	return true
+}
+
+// HasRecentProof reports whether the session holds an unexpired recent confirmation.
+// GET checks never extend the fixed five-minute expiry.
+// SR-341-0
+func (s *Service) HasRecentProof(token string) bool {
+	if token == "" {
+		return false
+	}
+	key := sha256.Sum256([]byte(token))
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	entry, exists := s.sessions[key]
+	if !exists {
+		return false
+	}
+	now := s.now()
+	if !now.Before(entry.expires) {
+		s.removeLocked(key)
+		return false
+	}
+	expiry, proved := s.proofs[key]
+	if !proved || !now.Before(expiry) {
+		delete(s.proofs, key)
+		return false
+	}
+	return true
+}
+
 func (s *Service) removeLocked(key [sha256.Size]byte) {
 	if _, exists := s.sessions[key]; !exists {
 		return
 	}
 	delete(s.sessions, key)
+	delete(s.proofs, key)
 	for _, action := range s.ended {
 		action(SessionBinding{key})
 	}

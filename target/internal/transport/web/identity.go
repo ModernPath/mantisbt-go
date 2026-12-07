@@ -45,11 +45,15 @@ type Server struct {
 	compatibilityFilters *compatibilityEndpoints
 	navigation           issueNavigation
 	issueDetails         IssueDetailsReader
+	projectAdmin         projects.GovernanceReader
+	adminConfirm         adminConfirmTokens
+	namedViews           *namedViewEndpoints
 }
 
 func New(sessions *identity.Service, authority, origin string) *Server {
 	s := &Server{sessions: sessions, authority: authority, origin: origin}
 	sessions.OnSessionEnd(s.navigation.remove)
+	sessions.OnSessionEnd(s.adminConfirm.removeSession)
 	return s
 }
 
@@ -116,6 +120,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		if projectID, found := routeID(path, reportOptionsPath, "report-options", true); found {
 			s.projectReportOptions(w, r, projectID)
+			return
+		}
+		if s.handleAdminRoute(w, r, path) {
+			return
+		}
+		if s.handleNamedViewsRoute(w, r, path) {
 			return
 		}
 		if s.queueFilterRoutes != nil && s.queueFilterRoutes(w, r) {

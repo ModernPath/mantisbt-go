@@ -1,11 +1,14 @@
 package reporting
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 const (
@@ -20,6 +23,45 @@ type FilterPermissions struct {
 	Persistent bool
 	Named      bool
 	Summary    bool
+}
+
+var (
+	// ErrNamedViewExists indicates a duplicate named view for the same owner and scope.
+	ErrNamedViewExists = errors.New("named view already exists")
+	// ErrNamedViewInvalid indicates a blank or overlong named view name.
+	ErrNamedViewInvalid = errors.New("named view name is invalid")
+	// ErrNamedViewForbidden indicates the actor lacks permission to manage named views in the scope.
+	ErrNamedViewForbidden = errors.New("named view operation forbidden")
+)
+
+const maxNamedViewNameRunes = 64
+
+// NamedView represents a persisted saved view definition.
+// UR-285-0 / SR-342-0
+type NamedView struct {
+	ID       string
+	OwnerID  string
+	Scope    string
+	Name     string
+	IsPublic bool
+	Filter   CompatibilityFilter
+}
+
+// NormalizeNamedViewName trims surrounding whitespace, strips control characters,
+// and enforces non-empty length <= 64 runes.
+// SR-342-0
+func NormalizeNamedViewName(raw string) (string, error) {
+	cleaned := strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, raw)
+	cleaned = strings.TrimSpace(cleaned)
+	if cleaned == "" || utf8.RuneCountInString(cleaned) > maxNamedViewNameRunes {
+		return "", ErrNamedViewInvalid
+	}
+	return cleaned, nil
 }
 
 type SummaryCount struct {

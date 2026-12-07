@@ -71,6 +71,7 @@ func main() {
 		defer pool.Close()
 		reader := projectstore.New(pool)
 		handler.AttachProjects(reader)
+		handler.AttachProjectAdmin(projectstore.NewGovernance(pool))
 		handler.AttachReportOptions(reader)
 		issueReader := reportstore.NewIssueReader(pool, reader, app.IssueProfiles{Identity: sessions})
 		handler.AttachIssueRead(issues.NewReading(issueReader))
