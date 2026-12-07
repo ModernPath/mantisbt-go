@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
 	"reflect"
 	"regexp"
 	"slices"
@@ -42,12 +41,6 @@ func openConfiguredFilterDB(t *testing.T, pageSize int, sticky bool) filterDB {
 func openConfiguredFilterDBWithActorSort(t *testing.T, pageSize int, sticky bool, labels map[string]string) filterDB {
 	t.Helper()
 	queue := openWorkspaceQueueDB(t)
-	migration, err := os.ReadFile("../../../migrations/0006_filter_compatibility.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	queue.exec(t, string(migration))
-	queue.exec(t, "GRANT SELECT ON ALL TABLES IN SCHEMA "+queue.schema+" TO "+queue.role)
 	queue.exec(t, "GRANT INSERT (actor_id,scope,filter), UPDATE (filter) ON workspace_working_filters TO "+queue.role)
 	queue.exec(t, "INSERT INTO project_actor_roles (actor_id,role_level) VALUES ($1,25),($2,10)", firstActor, secondActor)
 	queue.exec(t, "UPDATE projects SET legacy_project_id=1 WHERE id=$1", pilotProject)

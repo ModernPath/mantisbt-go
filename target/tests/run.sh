@@ -57,6 +57,23 @@ python3 tests/browser/api_tokens_replay.py
 for token_case in unused-label revoke-status owner-only; do
   python3 tests/browser/api_tokens_break.py "$token_case"
 done
+python3 tests/browser/note_journey.py
+python3 tests/browser/note_replay.py
+python3 tests/browser/note_replay.py --break-expectation acting-editor
+python3 tests/browser/note_replay.py --case visibility
+python3 tests/browser/note_replay.py --case visibility --break-expectation private-peer-access
+python3 tests/browser/note_replay.py --case delete
+python3 tests/browser/note_replay.py --case delete --break-expectation deleted-note-exists
+python3 tests/parity/attachment_download.py
+python3 tests/parity/attachment_download.py --break-expectation private-note-visibility
+python3 tests/browser/attachment_journey.py inspector-download
+python3 tests/parity/attachment_upload.py
+python3 tests/parity/attachment_upload.py --break-expectation atomic-batch-refusal
+python3 tests/browser/attachment_journey.py configured-picker
+python3 tests/browser/attachment_journey.py remove
+python3 tests/browser/attachment_journey.py remove --break-expectation sibling-preservation
+python3 tests/browser/attachment_journey.py forms
+python3 tests/browser/attachment_journey.py forms --break-expectation ordinary-picker-attachment
 
 python3 tests/browser/report_replay.py
 python3 tests/browser/report_replay.py --break-expectation summary

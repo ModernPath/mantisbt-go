@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -29,24 +28,6 @@ type queueDB struct {
 func openWorkspaceQueueDB(t *testing.T) queueDB {
 	t.Helper()
 	db, projectReader := projectDB(t)
-	ctx := context.Background()
-	for _, migration := range []struct{ file, relation string }{
-		{"0004_issue_read_policy.sql", "project_issue_read_policies"},
-		{"0005_queue_presentation.sql", "reporting_queue_settings"},
-	} {
-		var exists bool
-		if err := db.admin.QueryRow(ctx, "SELECT to_regclass($1) IS NOT NULL", migration.relation).Scan(&exists); err != nil {
-			t.Fatal(err)
-		}
-		if !exists {
-			sql, err := os.ReadFile("../../../migrations/" + migration.file)
-			if err != nil {
-				t.Fatal(err)
-			}
-			db.exec(t, string(sql))
-		}
-	}
-	db.exec(t, "GRANT SELECT ON ALL TABLES IN SCHEMA "+db.schema+" TO "+db.role)
 	server, session, other := verifyProjectSessions(t)
 	server.AttachProjects(projectReader)
 	server.AttachReportOptions(projectReader)

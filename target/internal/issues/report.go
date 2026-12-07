@@ -14,6 +14,11 @@ var (
 	ErrSubmissionConflict = errors.New("report submission key already used")
 )
 
+const (
+	ReportAttachmentScalarBytes = 3 << 20
+	ReportAttachmentScalarParts = 8
+)
+
 func ValidID(value string) bool { return id.IsCanonical(value) }
 
 type InitialState struct {
@@ -33,6 +38,7 @@ type Project struct {
 
 type Report struct {
 	Project, Category, Summary, Description, Steps, Additional string
+	Attachments                                                ParentAttachmentBatch `json:"-"`
 }
 
 type FieldError struct {
@@ -48,6 +54,10 @@ type ReportStore interface {
 	SaveReport(context.Context, string, string, Report, InitialState) (string, error)
 }
 
+type reportAttachmentPolicyStore interface {
+	ReportAttachmentPolicy(context.Context, string, string) (AttachmentUploadPolicy, error)
+}
+
 type Reporting struct {
 	projects ReportingProjects
 	store    ReportStore
@@ -55,6 +65,22 @@ type Reporting struct {
 
 func NewReporting(projects ReportingProjects, store ReportStore) *Reporting {
 	return &Reporting{projects: projects, store: store}
+}
+
+// AttachmentPolicy supplies the picker only when the normal report store enables uploads.
+func (r *Reporting) AttachmentPolicy(ctx context.Context, actor, projectID string) (*AttachmentUploadPolicy, error) {
+	store, available := r.store.(reportAttachmentPolicyStore)
+	if !available {
+		return nil, nil
+	}
+	policy, err := store.ReportAttachmentPolicy(ctx, actor, projectID)
+	if errors.Is(err, ErrAttachmentUploadForbidden) || errors.Is(err, ErrProjectUnavailable) || errors.Is(err, ErrAttachmentUploadTooLarge) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &policy, nil
 }
 
 // Open checks current access and constructs the shared form and submission options.

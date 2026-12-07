@@ -83,6 +83,62 @@ compatibility policy. The defaults are Reporter (25) for persistent or saved
 filters, Developer (55) to read another user's private note, and Manager (70)
 for summary.
 
+The Inspector note form needs column-level INSERT on
+`issue_notes(issue_id, author_id, note, visibility, created_at)`,
+INSERT on `issue_note_activity` and `issue_note_receipts`, and
+column-level UPDATE on `issues(updated_at)`. Keep note policy and migrations under the
+separate provisioning role. The default thresholds are Reporter (25) to
+add a public or private note and Manager (70) to add a note to a resolved
+or closed issue. Configure the owning project via `issue_note_policies`.
+
+Note editing also needs INSERT on `issue_note_revisions` and column-level
+UPDATE on `issue_notes(note, version, edited_at)`. Exclude
+`issue_note_revisions` from the runtime's SELECT, UPDATE and DELETE grants.
+If provisioning uses blanket table SELECT grants, revoke SELECT on that
+table before starting the service. The default owner and other-user edit
+thresholds are Developer (55) and use the owning project's note policies.
+
+The visibility action also needs column-level UPDATE on `issue_notes(visibility, version)`.
+Its default threshold is Updater (40), and changing another author's note also
+requires the project's edit threshold for other authors.
+
+Note removal also needs UPDATE on `issue_notes(retired_at)` and DELETE on
+`issue_attachments`. The workspace command removes only the attachments
+owned by the retired note in the same issue. Keep source identity columns
+and protected revisions under the separate provisioning role.
+
+Give the runtime login direct SELECT on `issue_attachments` for issue
+detail and downloads. The Inspector and the download route both check
+current issue and note access. The download serves the stored bytes as a
+file attachment. This read path needs no attachment table write grants.
+
+Existing-parent uploads also need direct SELECT on
+`issue_attachment_upload_policies`, `issue_attachment_upload_receipts`, and
+`issue_attachment_activity`. Grant INSERT on `issue_attachments`,
+`issue_attachment_upload_receipts`, and `issue_attachment_activity`, plus
+USAGE on the attachment activity identity sequence. Keep upload policy writes
+under the provisioning role. Its ordinary INSERT, UPDATE and DELETE commands
+on the relevant project, membership and policy tables take the exclusive
+authorization guard through the migration-installed database triggers.
+
+An eligible workspace client GETs `/workspace/api/issues/{issueId}/attachments`
+with optional `note_id` to obtain the signed form token, submission key, and
+current limits. Submit both values and any selected note ID with the repeated
+`files` parts of a same-origin multipart POST to the collection route.
+The response lists each stored file ID, filename, media type and byte count.
+An identical, still-authorized retry returns the saved batch. The project
+default is ten files of at most 5 MiB each, with SVG extensions denied.
+
+Attachment removal uses the same guarded project policy. The default removal
+threshold is Developer (55), with the uploader exception disabled. Configure
+`remove_threshold` and `allow_owner_remove` in
+`issue_attachment_upload_policies`. The runtime needs no grants on
+`issue_attachment_source_aliases` and cannot update the issue status
+generation. Keep source aliases under the separate provisioning role.
+The Inspector confirms a single file before removal. API consumers obtain the
+short-lived confirmation at `/removal-confirmation` on the attachment URL and
+send it in the `X-Mantis-Attachment-Confirmation` header on DELETE.
+
 `MANTIS_PILOT_COMPAT_PAGE_SIZE` selects the configured compatibility page
 size and defaults to 20. Use 0 for all results. `MANTIS_PILOT_COMPAT_STICKY`
 enables sticky-first ordering. `MANTIS_PILOT_COMPAT_TAG_SEPARATOR`

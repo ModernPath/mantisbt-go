@@ -1,0 +1,22 @@
+{
+  "browser": {
+    "confirmation_left_file_intact": true,
+    "delete_http": 302,
+    "missing_token_http": 403
+  },
+  "deleted_bytes_return_http": 404,
+  "history_attributed_each_delete": true,
+  "legacy_reference": "3c2f93d64fee9783154415b1aee99f733818601e",
+  "rest": {
+    "manager_override_http": 200,
+    "no_issue_view_http": 403,
+    "other_owner_below_threshold_http": 403,
+    "owner_config_off_http": 403,
+    "owner_config_on_http": 200,
+    "read_only_http": 403,
+    "successful_delete_returns_issue": true,
+    "wrong_issue_http": 400
+  },
+  "soap_returns_true": true,
+  "storage": "PostgreSQL database"
+}
