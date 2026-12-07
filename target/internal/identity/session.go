@@ -2,6 +2,7 @@ package identity
 
 import (
 	"crypto/rand"
+	"encoding/json"
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
@@ -21,6 +22,9 @@ type Account struct {
 	DisplayName string `json:"display_name"`
 	Verifier    string `json:"bcrypt"`
 	Enabled     bool   `json:"enabled"`
+	// AccessLevel is the optional global access level of the pilot account
+	// file. It stays raw so that an explicit null is told from an absent field.
+	AccessLevel json.RawMessage `json:"access_level,omitempty"`
 }
 
 type session struct {
