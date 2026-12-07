@@ -55,7 +55,12 @@ ALTER TABLE issue_relationships
 -- The workspace and Reporting authorize both endpoints from the same snapshot.
 -- IDs and versions exist only for active rows and are needed by mutation controls.
 CREATE VIEW issue_relationship_projection WITH (security_barrier=true) AS
-    SELECT source_issue_id,target_issue_id,relationship_type,id,version FROM issue_relationships
+    SELECT active.source_issue_id,active.target_issue_id,active.relationship_type,
+        CASE WHEN held.source_issue_id IS NULL THEN active.id END AS id,
+        CASE WHEN held.source_issue_id IS NULL THEN active.version END AS version
+    FROM issue_relationships active
+    LEFT JOIN issue_relationship_quarantine held
+        ON held.source_issue_id=active.source_issue_id AND held.target_issue_id=active.target_issue_id
     UNION
     SELECT raw.pair_source_id,raw.pair_target_id,
         CASE WHEN raw.source_issue_id=raw.pair_source_id THEN raw.relationship_type

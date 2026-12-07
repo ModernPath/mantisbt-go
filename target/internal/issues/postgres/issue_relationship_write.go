@@ -102,6 +102,13 @@ func (r *IssueReader) ReadIssueRelationshipRemoval(ctx context.Context, actor, i
 	if err := r.authorizeRelationshipInitiator(ctx, tx, states[issueID]); err != nil {
 		return issues.Relationship{}, err
 	}
+	quarantined, err := relationshipPairQuarantined(ctx, tx, edge)
+	if err != nil {
+		return issues.Relationship{}, err
+	}
+	if quarantined {
+		return issues.Relationship{}, issues.ErrIssueUnavailable
+	}
 	return edge.view(issueID, states[edge.sibling(issueID)].summary), tx.Commit(ctx)
 }
 
@@ -248,14 +255,20 @@ func (r *IssueReader) guardRelationshipPair(ctx context.Context, tx pgx.Tx, acto
 	if err := lockIssueDependencyParents(ctx, tx, locked); err != nil {
 		return err
 	}
-	var quarantined bool
-	if err := tx.QueryRow(ctx, `SELECT issue_relationship_pair_quarantined($1::uuid,$2::uuid)`, pair.source, pair.target).Scan(&quarantined); err != nil {
+	quarantined, err := relationshipPairQuarantined(ctx, tx, pair)
+	if err != nil {
 		return err
 	}
 	if quarantined {
 		return issues.ErrRelationshipForbidden
 	}
 	return nil
+}
+
+func relationshipPairQuarantined(ctx context.Context, tx pgx.Tx, pair storedIssueRelationship) (bool, error) {
+	var quarantined bool
+	err := tx.QueryRow(ctx, `SELECT issue_relationship_pair_quarantined($1::uuid,$2::uuid)`, pair.source, pair.target).Scan(&quarantined)
+	return quarantined, err
 }
 
 // lockIssueDependencyParents takes a sorted, unique list. Both writers and the
