@@ -72,6 +72,15 @@ and `legacy_resolution` and `EXECUTE` on
 `append_issue_lifecycle_event(uuid,bigint,text)`. Keep direct access to the
 private `issue_lifecycle_events` table with the provisioning role.
 
+For relationship changes, grant runtime `SELECT` on `issue_relationships`,
+`issue_relationship_projection`, and `issue_relationship_activity`,
+`INSERT (source_issue_id,target_issue_id,relationship_type)`,
+`UPDATE (relationship_type,version)`, and `DELETE` on `issue_relationships`.
+Grant `INSERT` on `issue_relationship_activity` and `EXECUTE` on
+`issue_relationship_pair_quarantined(uuid,uuid)`. Keep direct access to
+`issue_relationship_import_rows` and `issue_relationship_quarantine` with
+provisioning. Revoke broad fixture `SELECT` on both private tables.
+
 Set `MANTIS_PILOT_DATABASE_URL` to the runtime connection and launch the same
 binary with the HTTPS arguments shown above. The application checks the
 schema, packaged ledger and runtime privileges before binding HTTPS. Open
