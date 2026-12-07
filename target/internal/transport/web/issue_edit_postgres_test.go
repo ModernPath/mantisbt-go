@@ -155,6 +155,11 @@ func (p *issueSnapshotProfiles) Username(actor string) (string, bool) {
 
 // TestCase ddac91db-8c10-4165-bd14-b29f3b6ea67b.
 func TestIssueInspectorEditAndActivityShareSnapshot(t *testing.T) {
+	verifyIssueInspectorEditSnapshot(t)
+}
+
+func verifyIssueInspectorEditSnapshot(t *testing.T) {
+	t.Helper()
 	db, issueID := noteFixture(t)
 	db.exec(t, "GRANT UPDATE (summary,description,steps,additional_information,priority,assignee_id,status,legacy_status,write_revision) ON issues TO "+db.role)
 	db.exec(t, "GRANT EXECUTE ON FUNCTION append_issue_change(uuid,bigint,text,timestamptz,jsonb,jsonb) TO "+db.role)
