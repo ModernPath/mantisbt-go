@@ -47,7 +47,7 @@ var legacyFamilies = map[string]string{"Database": "Database", "Configuration": 
 
 var goFamilies = map[string]string{
 	operations.FamilyConfiguration: "Configuration",
-	operations.FamilyDatabase:       "Database", operations.FamilySchema: "Database", operations.FamilyLedger: "Database",
+	operations.FamilyDatabase:      "Database", operations.FamilySchema: "Database", operations.FamilyLedger: "Database",
 	operations.FamilyRuntime: "Database", operations.FamilyStores: "Database",
 	operations.FamilyAttachments: "Attachments",
 }

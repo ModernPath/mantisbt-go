@@ -28,6 +28,9 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "diagnose" {
+		os.Exit(runDiagnose(os.Args[1:], os.Getenv, os.Stdout, diagnoseOptions{}))
+	}
 	if len(os.Args) > 1 && os.Args[1] == "migrate" {
 		if len(os.Args) != 3 {
 			log.Fatal("usage: mantis migrate plan|apply")
@@ -69,6 +72,7 @@ func main() {
 			log.Fatal(err)
 		}
 		defer pool.Close()
+		attachDiagnostics(handler, pool, sessions, databaseURL, os.Getenv("MANTIS_APPLICATION_SCHEMA"), diagnoseOptions{})
 		reader := projectstore.New(pool)
 		handler.AttachProjects(reader)
 		handler.AttachReportOptions(reader)

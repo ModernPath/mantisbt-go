@@ -261,7 +261,10 @@ func TestDiagnosticsReadOnlyCategoriesAndRunLimit(t *testing.T) {
 		{name: "authentication_refused", family: FamilyDatabase, check: CheckConnection, category: CategoryAuthentication,
 			change: func(d *Deployment) { d.DatabaseURL = f.dsn(t, f.schema+"_nobody", password, f.schema) }},
 		{name: "schema_mismatch", family: FamilySchema, check: CheckSchemaPath, category: CategorySchema,
-			change: func(d *Deployment) { d.Schema = missingSchema; d.DatabaseURL = f.dsn(t, f.runtime, password, missingSchema) }},
+			change: func(d *Deployment) {
+				d.Schema = missingSchema
+				d.DatabaseURL = f.dsn(t, f.runtime, password, missingSchema)
+			}},
 		{name: "ledger_mismatch", family: FamilyLedger, check: CheckLedger, category: CategoryLedger,
 			sql: "UPDATE " + ledger + " SET checksum=repeat('0',64) WHERE version=1"},
 		{name: "role_refused", family: FamilyRuntime, check: CheckRuntimeRole, category: CategoryRole,
@@ -271,7 +274,9 @@ func TestDiagnosticsReadOnlyCategoriesAndRunLimit(t *testing.T) {
 		{name: "store_select_missing", family: FamilyStores, check: CheckStoreGrants, category: CategoryGrant,
 			sql: "REVOKE SELECT ON " + f.quotedSchema + ".issues FROM " + runtime, undo: "GRANT SELECT ON " + f.quotedSchema + ".issues TO " + runtime},
 		{name: "unsupported_version", family: FamilyDatabase, check: CheckVersionSupported, category: CategoryVersion,
-			change: func(d *Deployment) { d.ServerVersion = func(context.Context, pgx.Tx) (string, error) { return "13.18", nil } }},
+			change: func(d *Deployment) {
+				d.ServerVersion = func(context.Context, pgx.Tx) (string, error) { return "13.18", nil }
+			}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := f.deployment("16.4")

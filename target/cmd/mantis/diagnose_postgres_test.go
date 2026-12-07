@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime/debug"
@@ -244,6 +245,17 @@ func TestDiagnoseCommandMatchesCheckInstallation(t *testing.T) {
 	stack := diagnosticsStack{}
 	if status, _ := stack.command(t, diagnoseOptions{}, "diagnose", "--unknown"); status == 0 {
 		t.Fatal("an unknown flag exited 0")
+	}
+
+	// UR-294-0 c:d18d306c the built artifact runs the command, not the HTTPS server.
+	stack = newDiagnosticsStack(t, diagnoseOptions{})
+	artifact := buildStartupArtifact(t)
+	command := exec.CommandContext(t.Context(), artifact.binary, "diagnose", "--passed")
+	command.Env = append(os.Environ(), "MANTIS_PILOT_DATABASE_URL="+stack.dsn, "MANTIS_APPLICATION_SCHEMA="+stack.fixture.schema)
+	output, err := command.Output()
+	rows, verdict := commandChecks(string(output))
+	if err != nil || verdict == "" || verdict == "failed" || len(rows) == 0 {
+		t.Fatalf("artifact diagnose: %v verdict %q\n%s", err, verdict, output)
 	}
 }
 

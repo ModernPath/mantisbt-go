@@ -2,9 +2,9 @@ package identity
 
 import (
 	"crypto/rand"
-	"encoding/json"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"strings"
 	"sync"
@@ -65,7 +65,8 @@ func New(accounts []Account, now func() time.Time) (*Service, error) {
 	}
 	for _, account := range accounts {
 		cost, err := bcrypt.Cost([]byte(account.Verifier))
-		if err != nil || cost != 12 || strings.TrimSpace(account.ID) == "" || strings.TrimSpace(account.Username) == "" {
+		if err != nil || cost != 12 || strings.TrimSpace(account.ID) == "" || strings.TrimSpace(account.Username) == "" ||
+			!validAccessLevel(account.AccessLevel) {
 			return nil, errors.New("invalid pilot account configuration")
 		}
 		if _, exists := s.accounts[account.ID]; exists {

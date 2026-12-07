@@ -45,6 +45,8 @@ type Server struct {
 	compatibilityFilters *compatibilityEndpoints
 	navigation           issueNavigation
 	issueDetails         IssueDetailsReader
+	diagnostics          *diagnostics
+	readiness            Readiness
 }
 
 func New(sessions *identity.Service, authority, origin string) *Server {
@@ -99,6 +101,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.report(w, r)
 	case projectsPath:
 		s.projectChooser(w, r, "", "")
+	case readinessPath:
+		s.readinessProbe(w, r)
+	case installationPath:
+		s.administratorOnly(w, r, s.installationInformation)
+	case checkInstallationPath:
+		s.administratorOnly(w, r, s.checkInstallation)
+	case databaseStatisticsPath:
+		s.administratorOnly(w, r, s.databaseStatistics)
 	case workspacePath:
 		if r.Method != http.MethodGet {
 			methodNotAllowed(w, "GET")
