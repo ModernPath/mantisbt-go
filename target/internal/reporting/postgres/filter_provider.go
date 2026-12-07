@@ -116,3 +116,70 @@ func (r *QueueReader) ReadSummary(ctx context.Context, req reporting.Request) ([
 	}
 	return counts, tx.Commit(ctx)
 }
+
+// ReadSummaryReport computes status, project (with ID for drill-through), category,
+// and severity breakdowns in one RepeatableRead snapshot.
+// UR-298-0 / SR-360-0
+func (r *QueueReader) ReadSummaryReport(ctx context.Context, req reporting.Request) ([]reporting.SummaryBreakdown, error) {
+	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	if req.Project != "" {
+		if _, err := r.access.Project(ctx, tx, req.Actor, req.Project); err != nil {
+			return nil, err
+		}
+	}
+	permissions, err := filterPermissions(ctx, tx, req.Actor, req.Project)
+	if err != nil {
+		return nil, err
+	}
+	if !permissions.Summary {
+		return nil, reporting.ErrSummaryUnavailable
+	}
+	cte, args, err := r.access.List(ctx, tx, req.Actor, req.Project)
+	if err != nil {
+		return nil, err
+	}
+	filter, err := r.readFilter(ctx, tx, req, len(args)+1)
+	if err != nil {
+		return nil, err
+	}
+	from := queueSources
+	if filter.Where != "" {
+		from += " WHERE " + filter.Where
+	}
+	rows, err := tx.Query(ctx, fmt.Sprintf(`%s
+		SELECT
+			CASE
+				WHEN GROUPING(i.status) = 0 THEN 'status'
+				WHEN GROUPING(i.project_id) = 0 THEN 'project'
+				ELSE 'category'
+			END AS dimension,
+			CASE
+				WHEN GROUPING(i.status) = 0 THEN i.status
+				WHEN GROUPING(i.project_id) = 0 THEN i.project_id::text
+				ELSE COALESCE(c.name, '')
+			END AS key,
+			CASE
+				WHEN GROUPING(i.status) = 0 THEN i.status
+				WHEN GROUPING(i.project_id) = 0 THEN i.project_name
+				ELSE COALESCE(c.name, '')
+			END AS label,
+			count(*) FILTER (WHERE i.status NOT IN ('resolved','closed')),
+			count(*) FILTER (WHERE i.status='resolved'),
+			count(*) FILTER (WHERE i.status='closed'),
+			count(*)
+		%s
+		GROUP BY GROUPING SETS ((i.status), (i.project_id, i.project_name), (c.name))
+		ORDER BY dimension, label, key`, cte, from), append(args, filter.Args...)...)
+	if err != nil {
+		return nil, err
+	}
+	out, err := pgx.CollectRows(rows, pgx.RowToStructByPos[reporting.SummaryBreakdown])
+	if err != nil {
+		return nil, err
+	}
+	return out, tx.Commit(ctx)
+}

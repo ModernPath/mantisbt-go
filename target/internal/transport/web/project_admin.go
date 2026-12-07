@@ -93,16 +93,25 @@ func (s *Server) handleAdminRoute(w http.ResponseWriter, r *http.Request, path s
 		return true
 	}
 	if strings.HasPrefix(path, adminProjectsPath+"/") {
+		rest := strings.TrimPrefix(path, adminProjectsPath+"/")
+		if strings.HasSuffix(rest, "/members") {
+			projectID := strings.TrimSuffix(rest, "/members")
+			if projectID == "" || strings.Contains(projectID, "/") {
+				s.adminProjectNotFound(w, r)
+				return true
+			}
+			s.handleProjectMembershipRoute(w, r, projectID)
+			return true
+		}
 		if r.Method != http.MethodGet {
 			methodNotAllowed(w, "GET")
 			return true
 		}
-		rawID := strings.TrimPrefix(path, adminProjectsPath+"/")
-		if rawID == "" || strings.Contains(rawID, "/") {
+		if rest == "" || strings.Contains(rest, "/") {
 			s.adminProjectNotFound(w, r)
 			return true
 		}
-		s.adminProjectDetail(w, r, rawID)
+		s.adminProjectDetail(w, r, rest)
 		return true
 	}
 	return false
@@ -128,7 +137,16 @@ func (s *Server) requireRecentAdminProof(w http.ResponseWriter, r *http.Request)
 		return "", "", false
 	}
 	role, _ := s.sessions.SiteRole(actorID)
-	return actorID, projects.SiteAuthority(role), true
+	authority := projects.SiteAuthority(role)
+	if s.projectMembership != nil {
+		eff, err := s.projectMembership.EffectiveSiteAuthority(r.Context(), actorID, authority)
+		if err != nil {
+			http.Error(w, "Project administration is unavailable.", http.StatusServiceUnavailable)
+			return "", "", false
+		}
+		authority = eff
+	}
+	return actorID, authority, true
 }
 
 func (s *Server) adminConfirmGet(w http.ResponseWriter, r *http.Request) {

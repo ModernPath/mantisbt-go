@@ -46,8 +46,10 @@ type Server struct {
 	navigation           issueNavigation
 	issueDetails         IssueDetailsReader
 	projectAdmin         projects.GovernanceReader
+	projectMembership    projects.MembershipService
 	adminConfirm         adminConfirmTokens
 	namedViews           *namedViewEndpoints
+	csvExporter          CSVExporter
 }
 
 func New(sessions *identity.Service, authority, origin string) *Server {
@@ -126,6 +128,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if s.handleNamedViewsRoute(w, r, path) {
+			return
+		}
+		if s.handleCSVExportRoute(w, r, path) {
 			return
 		}
 		if s.queueFilterRoutes != nil && s.queueFilterRoutes(w, r) {

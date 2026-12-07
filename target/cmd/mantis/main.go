@@ -72,6 +72,10 @@ func main() {
 		reader := projectstore.New(pool)
 		handler.AttachProjects(reader)
 		handler.AttachProjectAdmin(projectstore.NewGovernance(pool))
+		handler.AttachProjectMembership(projectstore.NewMembership(pool, func(actorID string) bool {
+			_, ok := sessions.Profile(actorID)
+			return ok
+		}))
 		handler.AttachReportOptions(reader)
 		issueReader := reportstore.NewIssueReader(pool, reader, app.IssueProfiles{Identity: sessions})
 		handler.AttachIssueRead(issues.NewReading(issueReader))
@@ -114,6 +118,7 @@ func main() {
 		queueAccess := app.QueueAccess(reader, issueReader)
 		queue := queuestore.NewQueue(pool, queueAccess, provider)
 		handler.AttachQueue(queue)
+		handler.AttachCSVExporter(queue)
 		if err := handler.AttachCompatibilityFilters(filterConfig, queuestore.FilterStore{Pool: pool, AuthorizeProject: queueAccess.Project}, queue); err != nil {
 			log.Fatal("could not initialize compatibility filters")
 		}
