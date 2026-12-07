@@ -64,6 +64,53 @@ func TestNativeAuthenticationAcceptsOnlyBearer(t *testing.T) {
 	}
 }
 
+// TestCase 291f45ca-7e00-4541-87ab-e54647643618
+func TestNativeAuthenticationKeepsTransportChecks(t *testing.T) {
+	f := openTokenFixture(t)
+	value, _ := f.seed(t, ownerID, "presenting", []string{p1}, allOperations, nil)
+	before := f.fullSnapshot(t)
+	// SR-348-0 c:c2d28d16 a Bearer request without TLS or for a foreign authority is refused with 400 and no-store, before the token is read, and changes nothing.
+	for label, change := range map[string]func(*http.Request){
+		"without TLS":       func(r *http.Request) { r.TLS = nil },
+		"foreign host":      func(r *http.Request) { r.Host = "attacker.test:8443" },
+		"default port host": func(r *http.Request) { r.Host = "pilot.test" },
+	} {
+		for _, method := range []string{http.MethodPost, http.MethodDelete} {
+			path := nativeCreate
+			if method == http.MethodDelete {
+				path = unknownTokenPath
+			}
+			w := f.native(method, path, "Bearer "+value, `{"name":"refused"}`, change)
+			expectStatus(t, w, http.StatusBadRequest, label)
+			if got := w.Header().Get("Cache-Control"); got != "no-store" {
+				t.Fatalf("%s %s: Cache-Control %q; want no-store", label, method, got)
+			}
+			if got := w.Header().Get("WWW-Authenticate"); got != "" {
+				t.Fatalf("%s %s: WWW-Authenticate %q on a transport refusal", label, method, got)
+			}
+		}
+	}
+	if f.fullSnapshot(t) != before {
+		t.Fatal("a request refused by the transport checks changed a token")
+	}
+	// SR-348-0 c:c2d28d16 an unauthenticated refusal and a handled request are no-store too.
+	for label, w := range map[string]*httptest.ResponseRecorder{
+		"unauthenticated": f.native(http.MethodPost, nativeCreate, "", `{"name":"refused"}`, nil),
+		"valid":           f.bearer(http.MethodPost, nativeCreate, value, `{"name":"over TLS"}`),
+	} {
+		if got := w.Header().Get("Cache-Control"); got != "no-store" {
+			t.Fatalf("%s: Cache-Control %q; want no-store", label, got)
+		}
+		if label == "valid" {
+			if created := decodeCreated(t, w); created.User.ID != ownerID {
+				t.Fatalf("valid request handled as %q", created.User.ID)
+			}
+		} else {
+			expectUnauthenticated(t, w, label)
+		}
+	}
+}
+
 // TestCase 1ee64644-f087-4ba8-9ac3-379bbe68b8db
 func TestNativeAuthenticationRefusesUnknownRevokedAndDisabled(t *testing.T) {
 	f := openTokenFixture(t)

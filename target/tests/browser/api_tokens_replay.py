@@ -125,10 +125,12 @@ def observe(page, request, base, password, dsn, schema):
         return request.fetch(base + path, method=method, data=data, max_redirects=0,
                              headers={"Authorization": f"Bearer {value}"})
 
-    def owner_authenticated(value):
+    def probe(value):
         # An authenticated owner reaches the route: an unknown token id is 404, not 401.
-        response = native("DELETE", NATIVE + "/d0000000-0000-4000-8000-00000000000d", value)
-        return response.status == 404
+        return native("DELETE", NATIVE + "/d0000000-0000-4000-8000-00000000000d", value).status
+
+    def owner_authenticated(value):
+        return probe(value) == 404
 
     sign_in(page, base, password)
     settings = page.goto(base + SETTINGS)
@@ -187,7 +189,13 @@ def observe(page, request, base, password, dsn, schema):
     browser_list_return = page.get_by_role("link", name="Back to API tokens").get_attribute("href") == SETTINGS
     page.goto(base + SETTINGS)
     assert BROWSER_TOKEN_NAME not in page.content() and len(owned_rows(dsn, schema)) == 3
-    dead_browser = owner_authenticated(browser_secret)
+    # UR-290-0 c:2fc6e228: the next native request presenting the value revoked
+    # from settings receives 401. Legacy answers 200 through its cookie fallback,
+    # so the capture comparison below keeps only owner_authenticated; this
+    # assertion checks the target status directly.
+    revoked_status = probe(browser_secret)
+    assert revoked_status == 401, f"revoked settings token returned {revoked_status}, expected 401"
+    dead_browser = revoked_status == 404
     rest_current = native("DELETE", f"{NATIVE}/{second['id']}", first["token"]).status
     dead_rest = owner_authenticated(second["token"])
     missing = native("DELETE", f"{NATIVE}/{second['id']}", first["token"]).status
