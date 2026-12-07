@@ -35,6 +35,7 @@ type AttachmentSummary struct {
 	Filename  string `json:"filename"`
 	MediaType string `json:"media_type"`
 	ByteCount int    `json:"byte_count"`
+	CanRemove bool   `json:"-"`
 }
 
 type Details struct {

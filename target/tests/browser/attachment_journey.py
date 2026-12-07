@@ -404,14 +404,126 @@ def test_attachment_form_replay(enhanced, ordinary, base, dsn, schema, captures,
     raise AssertionError(f"Attachment form replay accepted an altered expected {ORDINARY_ATTACHMENT}.")
 
 
+REMOVAL_FIELD = "linked_attachment.independent_removal.note_and_other_attachment_preserved"
+
+
+def load_removal_capture():
+    manifest = json.loads((fixtures.CAPTURE_DIR / "manifest.json").read_bytes())
+    if manifest["legacy_reference"] != fixtures.REFERENCE:
+        raise ValueError("The attachment manifest names a different legacy runtime revision.")
+    entry = manifest["requirements"]["UR-170-0"]
+    if (entry["capture_case"], entry["capture_result"]) != (
+        "e9ec4b99-5eda-4952-bd5a-4534164d3e02", "cb7c8872-392d-42e2-ac77-0ca20a9d18ea"
+    ):
+        raise ValueError("The attachment manifest names an unapproved removal capture or result.")
+    observed = {}
+    for filename in ("attachment-delete.json", "independent-file-removal.json"):
+        payload = (fixtures.CAPTURE_DIR / filename).read_bytes()
+        if sha256(payload).hexdigest() != entry["sha256"][filename]:
+            raise ValueError(f"Observation differs from the agreed UR-170-0 capture: {filename}")
+        data = json.loads(payload)
+        if data["legacy_reference"] != fixtures.REFERENCE:
+            raise ValueError(f"Unexpected legacy capture revision: {filename}")
+        observed[filename] = data
+    return observed
+
+
+def compare_removal_capture(capture, actual):
+    removed = capture["attachment-delete.json"]
+    linked = capture["independent-file-removal.json"]["linked_attachment"]["independent_removal"]
+    expected = {
+        "browser.confirmation_left_file_intact": removed["browser"]["confirmation_left_file_intact"],
+        "deleted_bytes_return_http": removed["deleted_bytes_return_http"],
+        "history_attributed_each_delete": removed["history_attributed_each_delete"],
+        REMOVAL_FIELD: linked["note_and_other_attachment_preserved"],
+        "linked_attachment.independent_removal.removed_download_http": linked["removed_download_http"],
+        "linked_attachment.independent_removal.history_actor": {"demo_reporter": note_journey.AUTHOR_USERNAME}[linked["history_actor"]],
+    }
+    differences = {field: {"expected": value, "actual": actual[field]} for field, value in expected.items() if value != actual[field]}
+    if differences:
+        raise fixtures.CaptureMismatch(differences)
+
+
+# UR-282 criterion c64d6253-2c20-5024-9dac-f3cfe3da407f,
+# TestCase 7257079e-4901-4f02-bf79-b0af647ac239.
+def observe_attachment_removal(author, base, password, dsn, schema):
+    projects.psql(dsn, f"""UPDATE {schema}.project_members SET role_level=55
+        WHERE project_id='{projects.PUBLIC_PROJECT}' AND actor_id='{note_journey.AUTHOR}';""")
+    note_journey.sign_in(author, base, password, note_journey.AUTHOR_USERNAME, "Pilot Reporter")
+    issue_url = base + "/workspace?" + urlencode({"project": projects.PUBLIC_PROJECT, "issue": note_journey.ISSUE})
+    issue_api = base + f"/workspace/api/issues/{note_journey.ISSUE}"
+
+    def content(file_id):
+        return author.request.get(f"{issue_api}/attachments/{file_id}/content")
+
+    def confirmation(file_id):
+        inspector = open_inspector(author, issue_url)
+        row = inspector.locator(f'[data-attachment-id="{file_id}"]')
+        row.get_by_role("link", name="Remove attachment", exact=True).click()
+        expect(author.get_by_role("heading", name="Remove attachment", exact=True)).to_be_visible()
+
+    def submit():
+        with author.expect_response(lambda response: response.request.method == "POST") as operation:
+            author.get_by_role("button", name="Remove attachment", exact=True).click()
+        assert operation.value.status == 303, operation.value.status
+        expect(author.locator("#issue-inspector")).to_be_visible()
+
+    confirmation(fixtures.PUBLIC_FILE)
+    author.get_by_role("link", name="Cancel", exact=True).click()
+    cancelled = open_inspector(author, issue_url)
+    expect(cancelled.locator(f'[data-attachment-id="{fixtures.PUBLIC_FILE}"]')).to_be_visible()
+    left_intact = fixtures.matches_file(content(fixtures.PUBLIC_FILE), fixtures.ISSUE_NAME, fixtures.ISSUE_BYTES)
+    confirmation(fixtures.PUBLIC_FILE)
+    submit()
+    removed_issue_file = content(fixtures.PUBLIC_FILE)
+    fixtures.assert_refused(removed_issue_file, 404)
+
+    confirmation(fixtures.NOTE_FILE)
+    submit()
+    removed_note_file = content(fixtures.NOTE_FILE)
+    fixtures.assert_refused(removed_note_file, 404)
+    expect(author.locator(f'[data-imported-note-id="{fixtures.NOTE}"]')).to_be_visible()
+    preserved_sibling = fixtures.matches_file(content(fixtures.IMAGE_FILE), fixtures.IMAGE_NAME, fixtures.IMAGE_BYTES, "image/png")
+    api = author.request.get(issue_api)
+    assert api.status == 200, api.status
+    events = [entry for entry in api.json()["history"] if entry["type"] == "attachment_removed"]
+    assert len(events) == 2, events
+    assert all(event.get("occurred_at") for event in events), events
+    expect(author.locator('[data-history-type="attachment_removed"]')).to_have_count(2)
+    return {
+        "browser.confirmation_left_file_intact": left_intact,
+        "deleted_bytes_return_http": removed_issue_file.status,
+        "history_attributed_each_delete": all(event["actor"] == note_journey.AUTHOR_USERNAME for event in events),
+        REMOVAL_FIELD: preserved_sibling,
+        "linked_attachment.independent_removal.removed_download_http": removed_note_file.status,
+        "linked_attachment.independent_removal.history_actor": events[-1]["actor"],
+    }
+
+
+def test_attachment_remove_replay(capture, actual):
+    compare_removal_capture(capture, actual)
+
+
+def test_attachment_remove_break(capture, actual):
+    altered = deepcopy(capture)
+    altered["independent-file-removal.json"]["linked_attachment"]["independent_removal"]["note_and_other_attachment_preserved"] = False
+    try:
+        test_attachment_remove_replay(altered, actual)
+    except fixtures.CaptureMismatch as mismatch:
+        assert set(mismatch.differences) == {REMOVAL_FIELD}, mismatch.differences
+    else:
+        raise AssertionError(f"The removal replay ignored the changed legacy field {REMOVAL_FIELD}")
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("journey", choices=("inspector-download", "forms", "configured-picker"))
-    parser.add_argument("--break-expectation", choices=("ordinary-picker-attachment",))
+    parser.add_argument("journey", choices=("inspector-download", "forms", "configured-picker", "remove"))
+    parser.add_argument("--break-expectation", choices=("ordinary-picker-attachment", "sibling-preservation"))
     args = parser.parse_args()
-    if args.break_expectation and args.journey != "forms":
-        parser.error("--break-expectation requires the forms journey")
+    break_modes = {"ordinary-picker-attachment": "forms", "sibling-preservation": "remove"}
+    if args.break_expectation and break_modes[args.break_expectation] != args.journey:
+        parser.error("The break expectation does not match the selected journey.")
     captures = load_form_capture() if args.journey == "forms" else None
+    removal_capture = load_removal_capture() if args.journey == "remove" else None
     dsn = projects.fixture_connection()
     password = secrets.token_urlsafe(24)
     with (
@@ -420,7 +532,7 @@ def main():
         patch.object(projects, "prepare_server", fixtures.prepare_identities),
     ):
         fixtures.seed(dsn, schema)
-        if args.journey != "inspector-download":
+        if args.journey in {"forms", "configured-picker"}:
             seed_form_policy(dsn, schema)
         with projects.running_server(Path(directory), password, app_dsn) as base, sync_playwright() as runtime:
             browser = runtime.chromium.launch(channel=os.environ.get("MANTIS_PILOT_BROWSER_CHANNEL"))
@@ -433,6 +545,14 @@ def main():
                     if args.journey == "inspector-download":
                         test_attachment_inspector_download(author.new_page(), peer.new_page(), base, password, dsn, schema)
                         outcome = "Inspector attachment downloads, exact bytes and note visibility passed."
+                    elif args.journey == "remove":
+                        actual = observe_attachment_removal(author.new_page(), base, password, dsn, schema)
+                        if args.break_expectation:
+                            test_attachment_remove_break(removal_capture, actual)
+                            outcome = f"Attachment removal replay detected the changed legacy field {REMOVAL_FIELD}."
+                        else:
+                            test_attachment_remove_replay(removal_capture, actual)
+                            outcome = "Attachment removal replay matched the approved legacy observations and target scope assertions."
                     else:
                         enhanced = author.new_page()
                         note_journey.sign_in(enhanced, base, password, note_journey.AUTHOR_USERNAME, "Pilot Reporter")

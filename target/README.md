@@ -116,6 +116,16 @@ The response lists each stored file ID, filename, media type and byte count.
 An identical, still-authorized retry returns the saved batch. The project
 default is ten files of at most 5 MiB each, with SVG extensions denied.
 
+Attachment removal uses the same guarded project policy. The default removal
+threshold is Developer (55), with the uploader exception disabled. Configure
+`remove_threshold` and `allow_owner_remove` in
+`issue_attachment_upload_policies`. The runtime needs no grants on
+`issue_attachment_source_aliases` and cannot update the issue status
+generation. Keep source aliases under the separate provisioning role.
+The Inspector confirms a single file before removal. API consumers obtain the
+short-lived confirmation at `/removal-confirmation` on the attachment URL and
+send it in the `X-Mantis-Attachment-Confirmation` header on DELETE.
+
 `MANTIS_PILOT_COMPAT_PAGE_SIZE` selects the configured compatibility page
 size and defaults to 20. Use 0 for all results. `MANTIS_PILOT_COMPAT_STICKY`
 enables sticky-first ordering. `MANTIS_PILOT_COMPAT_TAG_SEPARATOR`

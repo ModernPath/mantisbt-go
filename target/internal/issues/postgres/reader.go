@@ -142,7 +142,7 @@ func (r *IssueReader) ReadDetails(ctx context.Context, tx pgx.Tx, actor, project
 	if err != nil {
 		return issues.Details{}, err
 	}
-	detail.Attachments, err = readAttachmentSummaries(ctx, tx, cte, args)
+	detail.Attachments, err = readAttachmentSummaries(ctx, tx, cte, args, actor)
 	if err != nil {
 		return issues.Details{}, err
 	}

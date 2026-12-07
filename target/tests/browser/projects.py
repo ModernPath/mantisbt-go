@@ -74,6 +74,7 @@ def database_fixture(dsn):
             GRANT USAGE ON SCHEMA {schema} TO {role};
             GRANT SELECT ON ALL TABLES IN SCHEMA {schema} TO {role};
             REVOKE SELECT ON issue_note_revisions FROM {role};
+            REVOKE SELECT ON issue_attachment_source_aliases FROM {role};
             GRANT INSERT ON issues, issue_history, issue_submission_receipts TO {role};
             GRANT UPDATE (updated_at) ON issues TO {role};
             GRANT INSERT (issue_id, author_id, note, visibility, created_at) ON issue_notes TO {role};

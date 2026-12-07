@@ -110,9 +110,17 @@ func TestNotesPostgresDeleteRollbackAndScope(t *testing.T) {
 	expectResponse(t, postNote(db.server, path, form.Encode(), db.session, nil), 403, "")
 	form.Set("form_token", originalToken)
 	expectResponse(t, postNote(db.server, path, form.Encode(), db.otherSession, nil), 403, "")
+	if got := deletionState(t, db, issue); got != before {
+		t.Fatal("an invalid confirmation changed persisted state")
+	}
 	db.exec(t, `UPDATE issues SET status='resolved' WHERE id=$1`, issue)
+	readOnly := deletionState(t, db, issue)
 	expectResponse(t, postNote(db.server, path, form.Encode(), db.session, nil), 403, "")
+	if got := deletionState(t, db, issue); got != readOnly {
+		t.Fatal("a read-only refusal changed persisted state")
+	}
 	db.exec(t, `UPDATE issues SET status='new' WHERE id=$1`, issue)
+	before = deletionState(t, db, issue)
 	db.exec(t, `DELETE FROM project_members WHERE project_id=$1 AND actor_id=$2`, pilotProject, firstActor)
 	expectResponse(t, postNote(db.server, path, form.Encode(), db.session, nil), 404, "")
 	db.exec(t, `INSERT INTO project_members (project_id,actor_id,role_level) VALUES ($1,$2,55)`, pilotProject, firstActor)

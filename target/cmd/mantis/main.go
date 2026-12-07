@@ -78,6 +78,9 @@ func main() {
 		if err := handler.AttachAttachmentUpload(issueReader); err != nil {
 			log.Fatal("could not initialize issue attachment upload")
 		}
+		if err := handler.AttachAttachmentRemoval(issueReader); err != nil {
+			log.Fatal("could not initialize issue attachment removal")
+		}
 		if err := handler.AttachNoteCreation(issueReader); err != nil {
 			log.Fatal("could not initialize issue note creation")
 		}
