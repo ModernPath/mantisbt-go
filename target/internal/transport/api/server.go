@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"path"
 	"strings"
 	"time"
 
@@ -34,14 +35,61 @@ type Scope interface {
 	Authorize(ctx context.Context, token identity.Token, operation identity.Operation, projectID string) error
 }
 
+// AuthorizedHandler receives the authenticated token principal. Call Authorize
+// separately for operations on a project.
+type AuthorizedHandler func(http.ResponseWriter, *http.Request, identity.Principal)
+
+type nativeRoute struct {
+	methods  []string
+	handlers map[string]AuthorizedHandler
+}
+
+type principalKey struct{}
+
 type Server struct {
+	routes    *http.ServeMux
+	patterns  map[string]*nativeRoute
 	tokens    Tokens
 	scope     Scope
 	authority string
 }
 
 func New(tokens Tokens, scope Scope, authority string) *Server {
-	return &Server{tokens: tokens, scope: scope, authority: authority}
+	server := &Server{
+		tokens: tokens, scope: scope, authority: authority,
+		routes: http.NewServeMux(), patterns: make(map[string]*nativeRoute),
+	}
+	server.Handle(http.MethodPost, ownTokenPath, server.create)
+	server.Handle(http.MethodDelete, ownTokenPath+"/{id}", func(w http.ResponseWriter, r *http.Request, principal identity.Principal) {
+		server.revoke(w, r, principal, r.PathValue("id"))
+	})
+	return server
+}
+
+// Handle registers an exact method on a native route during startup. The
+// pattern uses method-free net/http syntax. GET does not also register HEAD.
+func (s *Server) Handle(method, pattern string, handler AuthorizedHandler) {
+	if method == "" || handler == nil || !strings.HasPrefix(pattern, prefix) {
+		panic("invalid native API route")
+	}
+	route := s.patterns[pattern]
+	if route == nil {
+		route = &nativeRoute{handlers: make(map[string]AuthorizedHandler)}
+		s.routes.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
+			handler := route.handlers[r.Method]
+			if handler == nil {
+				methodNotAllowed(w, strings.Join(route.methods, ", "))
+				return
+			}
+			handler(w, r, r.Context().Value(principalKey{}).(identity.Principal))
+		})
+		s.patterns[pattern] = route
+	}
+	if route.handlers[method] != nil {
+		panic("duplicate native API route")
+	}
+	route.methods = append(route.methods, method)
+	route.handlers[method] = handler
 }
 
 // Mount serves the native API under /api/ and every other path through browser.
@@ -63,7 +111,7 @@ func Mount(browser http.Handler, native *Server) http.Handler {
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if r.TLS == nil || r.Host != s.authority {
-		writeError(w, http.StatusBadRequest, "Invalid request authority.")
+		WriteError(w, r, http.StatusBadRequest, "invalid_request", "Invalid request authority.", nil)
 		return
 	}
 	value, ok := bearer(r)
@@ -77,30 +125,22 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		unauthenticated(w) // SR-348-0 c:f2fcca51 c:5fc0bbd5
 		return
 	case errors.Is(err, identity.ErrAccountDisabled):
-		writeError(w, http.StatusForbidden, "Access denied.") // SR-348-0 c:f2fcca51
+		WriteError(w, nil, http.StatusForbidden, "account_disabled", "Access denied.", nil) // SR-348-0 c:f2fcca51
 		return
 	case err != nil:
-		writeError(w, http.StatusServiceUnavailable, "Service unavailable.") // SR-348-0 c:ab956601
+		WriteError(w, nil, http.StatusServiceUnavailable, "unavailable", "Service unavailable.", nil) // SR-348-0 c:ab956601
 		return
 	}
 
-	path := r.URL.EscapedPath()
-	switch {
-	case path == ownTokenPath:
-		if r.Method != http.MethodPost {
-			methodNotAllowed(w, "POST")
-			return
-		}
-		s.create(w, r, principal)
-	case strings.HasPrefix(path, ownTokenPath+"/") && !strings.Contains(path[len(ownTokenPath)+1:], "/"):
-		if r.Method != http.MethodDelete {
-			methodNotAllowed(w, "DELETE")
-			return
-		}
-		s.revoke(w, r, principal, path[len(ownTokenPath)+1:])
-	default:
-		writeError(w, http.StatusNotFound, "Not found.")
+	// Native errors use the same envelope on unregistered and noncanonical
+	// paths. Suppress ServeMux's automatic redirect for a cleaned path.
+	requestPath := r.URL.EscapedPath()
+	_, pattern := s.routes.Handler(r)
+	if s.patterns[pattern] == nil || path.Clean(requestPath) != strings.TrimSuffix(requestPath, "/") || pattern == requestPath+"/" {
+		WriteError(w, r, http.StatusNotFound, "not_found", "Not found.", nil)
+		return
 	}
+	s.routes.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), principalKey{}, principal)))
 }
 
 // bearer reads exactly one "Authorization: Bearer <value>" header
@@ -174,9 +214,13 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request, principal identi
 // readCreate decodes the 16 KiB JSON create body (SR-351-0 c:f9b7f369 step 1).
 func readCreate(w http.ResponseWriter, r *http.Request) (identity.CreateRequest, bool) {
 	var request identity.CreateRequest
-	raw, err := io.ReadAll(io.LimitReader(r.Body, maxNativeBytes+1))
+	var raw []byte
+	var err error
+	if r.Body != nil {
+		raw, err = io.ReadAll(io.LimitReader(r.Body, maxNativeBytes+1))
+	}
 	if err != nil || len(raw) > maxNativeBytes {
-		writeError(w, http.StatusBadRequest, "Invalid request body.")
+		WriteError(w, r, http.StatusBadRequest, "validation_failed", "Invalid request body.", nil)
 		return request, false
 	}
 	var body createBody
@@ -184,7 +228,7 @@ func readCreate(w http.ResponseWriter, r *http.Request) (identity.CreateRequest,
 		decoder := json.NewDecoder(bytes.NewReader(raw))
 		decoder.DisallowUnknownFields()
 		if decoder.Decode(&body) != nil || decoder.Decode(&struct{}{}) != io.EOF {
-			writeError(w, http.StatusBadRequest, "Invalid request body.")
+			WriteError(w, r, http.StatusBadRequest, "validation_failed", "Invalid request body.", nil)
 			return request, false
 		}
 	}
@@ -200,12 +244,12 @@ func readCreate(w http.ResponseWriter, r *http.Request) (identity.CreateRequest,
 		if string(body.ExpiresAt) != "null" {
 			var text string
 			if json.Unmarshal(body.ExpiresAt, &text) != nil {
-				writeError(w, http.StatusBadRequest, "Invalid expires_at.")
+				WriteError(w, r, http.StatusBadRequest, "validation_failed", "Invalid expires_at.", nil)
 				return request, false
 			}
 			at, err := time.Parse(time.RFC3339, text)
 			if err != nil {
-				writeError(w, http.StatusBadRequest, "Invalid expires_at.") // SR-351-0 c:f0baf098
+				WriteError(w, r, http.StatusBadRequest, "validation_failed", "Invalid expires_at.", nil) // SR-351-0 c:f0baf098
 				return request, false
 			}
 			request.Expiry.At = &at
@@ -227,16 +271,20 @@ func (s *Server) revoke(w http.ResponseWriter, r *http.Request, principal identi
 // project the owner cannot see now is 404, a scope refusal 403
 // insufficient_scope (SR-348-0 c:002845c8). It returns true when allowed.
 func (s *Server) Authorize(ctx context.Context, w http.ResponseWriter, principal identity.Principal, operation identity.Operation, projectID string) bool {
+	if s.scope == nil {
+		WriteError(w, nil, http.StatusServiceUnavailable, "unavailable", "Service unavailable.", nil)
+		return false
+	}
 	err := s.scope.Authorize(ctx, principal.Token, operation, projectID)
 	switch {
 	case err == nil:
 		return true
 	case errors.Is(err, projects.ErrUnavailable):
-		writeError(w, http.StatusNotFound, "Project not found.")
+		WriteError(w, nil, http.StatusNotFound, "not_found", "Project not found.", nil)
 	case errors.Is(err, identity.ErrInsufficientScope):
 		insufficientScope(w)
 	default:
-		writeError(w, http.StatusServiceUnavailable, "Service unavailable.")
+		WriteError(w, nil, http.StatusServiceUnavailable, "unavailable", "Service unavailable.", nil)
 	}
 	return false
 }
@@ -245,37 +293,33 @@ func writeTokenError(w http.ResponseWriter, err error) {
 	var invalid identity.InvalidTokenRequest
 	switch {
 	case errors.As(err, &invalid):
-		writeError(w, http.StatusBadRequest, invalid.Reason)
+		WriteError(w, nil, http.StatusBadRequest, "validation_failed", invalid.Reason, nil)
 	case errors.Is(err, identity.ErrInsufficientScope):
 		insufficientScope(w) // SR-351-0 c:b067c685
 	case errors.Is(err, identity.ErrAccountProtected):
-		writeError(w, http.StatusForbidden, "User is protected.") // SR-351-0 c:4cba73fc, SR-350-0 c:a02d36c7
+		WriteError(w, nil, http.StatusForbidden, "account_protected", "User is protected.", nil) // SR-351-0 c:4cba73fc, SR-350-0 c:a02d36c7
 	case errors.Is(err, identity.ErrAccountDisabled):
-		writeError(w, http.StatusForbidden, "Access denied.")
+		WriteError(w, nil, http.StatusForbidden, "account_disabled", "Access denied.", nil)
 	case errors.Is(err, identity.ErrTokenNotFound):
-		writeError(w, http.StatusNotFound, "Token doesn't exist.") // SR-350-0 c:85773701
+		WriteError(w, nil, http.StatusNotFound, "not_found", "Token doesn't exist.", nil) // SR-350-0 c:85773701
 	default:
-		writeError(w, http.StatusServiceUnavailable, "Service unavailable.")
+		WriteError(w, nil, http.StatusServiceUnavailable, "unavailable", "Service unavailable.", nil)
 	}
 }
 
 func unauthenticated(w http.ResponseWriter) {
 	w.Header().Set("WWW-Authenticate", "Bearer")
-	writeError(w, http.StatusUnauthorized, "Valid API token required.")
+	WriteError(w, nil, http.StatusUnauthorized, "unauthenticated", "Valid API token required.", nil)
 }
 
 func insufficientScope(w http.ResponseWriter) {
 	w.Header().Set("WWW-Authenticate", `Bearer error="insufficient_scope"`)
-	writeError(w, http.StatusForbidden, "The token's scope does not allow this request.")
+	WriteError(w, nil, http.StatusForbidden, "insufficient_scope", "The token's scope does not allow this request.", nil)
 }
 
 func methodNotAllowed(w http.ResponseWriter, allow string) {
 	w.Header().Set("Allow", allow)
-	writeError(w, http.StatusMethodNotAllowed, "Method not allowed.")
-}
-
-func writeError(w http.ResponseWriter, status int, message string) {
-	writeJSON(w, status, map[string]string{"message": message})
+	WriteError(w, nil, http.StatusMethodNotAllowed, "method_not_allowed", "Method not allowed.", nil)
 }
 
 func writeJSON(w http.ResponseWriter, status int, body any) {
