@@ -76,6 +76,7 @@ def database_fixture(dsn):
             GRANT INSERT ON issues, issue_history, issue_submission_receipts TO {role};
             GRANT INSERT (actor_id, scope, filter), UPDATE (filter) ON workspace_working_filters TO {role};
             GRANT USAGE ON ALL SEQUENCES IN SCHEMA {schema} TO {role};
+            GRANT INSERT, DELETE, UPDATE (last_used_at) ON api_tokens TO {role};
             INSERT INTO projects
                 (id, name, enabled, is_public, initial_status, initial_resolution, initial_visibility)
             VALUES

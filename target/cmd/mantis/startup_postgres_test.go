@@ -93,6 +93,16 @@ func (f startupFixture) connection(t *testing.T, role, path string) string {
 	return dsn.String()
 }
 
+// grantRuntime applies the documented runtime grants (target/README.md).
+func (f startupFixture) grantRuntime(t *testing.T) {
+	t.Helper()
+	f.exec(t, "GRANT SELECT ON ALL TABLES IN SCHEMA "+f.schema+" TO "+f.login)
+	f.exec(t, "GRANT INSERT ON "+f.schema+".issues, "+f.schema+".issue_history, "+f.schema+".issue_submission_receipts TO "+f.login)
+	f.exec(t, "GRANT INSERT (actor_id, scope, filter), UPDATE (filter) ON "+f.schema+".workspace_working_filters TO "+f.login)
+	f.exec(t, "GRANT USAGE ON ALL SEQUENCES IN SCHEMA "+f.schema+" TO "+f.login)
+	f.exec(t, "GRANT INSERT, DELETE, UPDATE (last_used_at) ON "+f.schema+".api_tokens TO "+f.login)
+}
+
 func (f startupFixture) snapshot(t *testing.T) string {
 	t.Helper()
 	var relations string
@@ -269,10 +279,7 @@ func TestApplicationChecksSchemaBeforeListening(t *testing.T) {
 	})
 	t.Run("provisioned_schema", func(t *testing.T) {
 		artifact.applyMigrations(t, fixture)
-		fixture.exec(t, "GRANT SELECT ON ALL TABLES IN SCHEMA "+fixture.schema+" TO "+fixture.login)
-		fixture.exec(t, "GRANT INSERT ON "+fixture.schema+".issues, "+fixture.schema+".issue_history, "+fixture.schema+".issue_submission_receipts TO "+fixture.login)
-		fixture.exec(t, "GRANT INSERT (actor_id, scope, filter), UPDATE (filter) ON "+fixture.schema+".workspace_working_filters TO "+fixture.login)
-		fixture.exec(t, "GRANT USAGE ON ALL SEQUENCES IN SCHEMA "+fixture.schema+" TO "+fixture.login)
+		fixture.grantRuntime(t)
 		artifact.checkListener(t, dsn, fixture.schema, "")
 		t.Run("no_database_pilot", func(t *testing.T) {
 			artifact.checkListener(t, "", "", "")
@@ -366,4 +373,24 @@ func TestApplicationChecksSchemaBeforeListening(t *testing.T) {
 			assertRefusal(t, dsn, fixture.schema, "migration ledger")
 		})
 	})
+}
+
+// TestCase cb1aaa1c-0644-4c5c-aae4-e069c9fcdaf1
+func TestApplicationRequiresTokenStoreGrant(t *testing.T) {
+	fixture := provisionStartupFixture(t)
+	artifact := buildStartupArtifact(t)
+	dsn := fixture.connection(t, fixture.login, fixture.schema)
+	artifact.applyMigrations(t, fixture)
+	fixture.grantRuntime(t)
+	// SR-351-0 c:13d5366f the application starts with the documented runtime grants.
+	artifact.checkListener(t, dsn, fixture.schema, "")
+	// SR-351-0 c:13d5366f it refuses to start when the runtime role lacks SELECT on the token store.
+	fixture.exec(t, "REVOKE SELECT ON "+fixture.schema+".api_tokens FROM "+fixture.login)
+	before := fixture.snapshot(t)
+	artifact.checkListener(t, dsn, fixture.schema, "required application stores")
+	if after := fixture.snapshot(t); before != after {
+		t.Fatal("startup refusal changed the fixture relations or ledger")
+	}
+	fixture.exec(t, "GRANT SELECT ON "+fixture.schema+".api_tokens TO PUBLIC")
+	artifact.checkListener(t, dsn, fixture.schema, "required application stores")
 }
