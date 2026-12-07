@@ -68,6 +68,9 @@ func main() {
 		if err := handler.AttachNoteCreation(issueReader); err != nil {
 			log.Fatal("could not initialize issue note creation")
 		}
+		if err := handler.AttachNoteEditing(issueReader); err != nil {
+			log.Fatal("could not initialize issue note editing")
+		}
 		pageSize := 20
 		if setting := os.Getenv("MANTIS_PILOT_COMPAT_PAGE_SIZE"); setting != "" {
 			pageSize, err = strconv.Atoi(setting)

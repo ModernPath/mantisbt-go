@@ -21,11 +21,12 @@ const VisibleIssueNotes = `SELECT note.id, note.note, note.legacy_note_id, note.
 		)`
 
 // Epic 945 U1: the Inspector and Temporary search share the same note visibility.
-func (r *IssueReader) readVisibleNotes(ctx context.Context, tx pgx.Tx, cte string, args []any) ([]issues.Note, error) {
+func (r *IssueReader) readVisibleNotes(ctx context.Context, tx pgx.Tx, cte string, args []any, actor string) ([]issues.Note, error) {
 	rows, err := tx.Query(ctx, cte+`SELECT visible.id::text, visible.note, visible.author_id,
-		visible.visibility, visible.created_at
+		visible.visibility, visible.created_at, i.status, i.read_role, `+selectNoteEditPolicy+`
 		FROM authorized_issues i
 		LEFT JOIN workspace_filter_policies note_policy ON note_policy.scope=i.project_id::text
+		LEFT JOIN issue_note_policies policy ON policy.project_id=i.project_id
 		CROSS JOIN LATERAL (`+VisibleIssueNotes+`) visible
 		WHERE i.id=$4::uuid ORDER BY visible.created_at NULLS FIRST, visible.id`, args...)
 	if err != nil {
@@ -36,9 +37,12 @@ func (r *IssueReader) readVisibleNotes(ctx context.Context, tx pgx.Tx, cte strin
 	for rows.Next() {
 		var note issues.Note
 		var authorID string
-		if err := rows.Scan(&note.ID, &note.Body, &authorID, &note.Visibility, &note.CreatedAt); err != nil {
+		var policy noteEditPolicy
+		if err := rows.Scan(&note.ID, &note.Body, &authorID, &note.Visibility, &note.CreatedAt,
+			&policy.status, &policy.role, &policy.owner, &policy.other, &policy.override); err != nil {
 			return nil, err
 		}
+		note.CanEdit = policy.authorize(authorID == actor) == nil
 		if author, ok := r.profiles.Username(authorID); ok && author != "" {
 			note.Author = author
 		} else {

@@ -78,7 +78,7 @@
 <h3>Additional information</h3><div style="white-space:pre-wrap">{{.Details.AdditionalInformation}}</div>
 {{if .Details.Notes}}<h3>Notes</h3>{{range .Details.Notes}}<article data-imported-note-id="{{.ID}}">
 <p><span data-note-author>{{.Author}}</span> · {{.Visibility}} · {{if .CreatedAt}}<time datetime="{{.CreatedAt.UTC.Format "2006-01-02T15:04:05Z"}}">{{.CreatedAt.UTC.Format "2006-01-02 15:04 UTC"}}</time>{{else}}Date unavailable{{end}}</p>
-<p data-imported-note-body style="white-space:pre-wrap">{{.Body}}</p></article>{{end}}{{end}}
+<p data-imported-note-body style="white-space:pre-wrap">{{.Body}}</p>{{if and $.NoteEditing .CanEdit}}<a href="/workspace/api/issues/{{$.Details.ID}}/notes/{{.ID}}/body">Edit note</a>{{end}}</article>{{end}}{{end}}
 {{if .NoteForm}}<h3>Add a note</h3><form id="note-create-form" method="post" action="{{.NoteForm.Action}}">
 <input type="hidden" name="form_token" value="{{.NoteForm.Token}}">
 <input type="hidden" name="submission_key" value="{{.NoteForm.SubmissionKey}}">

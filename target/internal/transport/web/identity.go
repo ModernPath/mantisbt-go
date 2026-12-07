@@ -46,6 +46,7 @@ type Server struct {
 	navigation           issueNavigation
 	issueDetails         IssueDetailsReader
 	noteCreate           *noteCreateHandler
+	noteEdit             *noteEditHandler
 }
 
 func New(sessions *identity.Service, authority, origin string) *Server {
@@ -63,6 +64,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if rawID, found := noteCreateSegment(r.RequestURI); found {
 		s.createIssueNote(w, r, rawID)
+		return
+	}
+	if issue, note, found := noteEditSegments(r.RequestURI); found {
+		s.editIssueNote(w, r, issue, note)
 		return
 	}
 	if rawID, found := issueDetailSegment(r.RequestURI); found {

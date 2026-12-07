@@ -138,7 +138,7 @@ func (r *IssueReader) ReadDetails(ctx context.Context, tx pgx.Tx, actor, project
 	noteScope.status = detail.Status
 	detail.CanCreateNote = noteScope.authorize("public") == nil
 	detail.CanCreatePrivateNote = noteScope.authorize("private") == nil
-	detail.Notes, err = r.readVisibleNotes(ctx, tx, cte, args)
+	detail.Notes, err = r.readVisibleNotes(ctx, tx, cte, args, actor)
 	if err != nil {
 		return issues.Details{}, err
 	}

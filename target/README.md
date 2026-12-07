@@ -38,6 +38,20 @@ compatibility policy. The defaults are Reporter (25) for persistent or saved
 filters, Developer (55) to read another user's private note, and Manager (70)
 for summary.
 
+The Inspector note form also needs INSERT on `issue_notes`,
+`issue_note_activity` and `issue_note_receipts`, and column-level UPDATE
+on `issues(updated_at)`. Keep note policy and migrations under the
+separate provisioning role. The default thresholds are Reporter (25) to
+add a public or private note and Manager (70) to add a note to a resolved
+or closed issue. Configure the owning project via `issue_note_policies`.
+
+Note editing also needs INSERT on `issue_note_revisions` and column-level
+UPDATE on `issue_notes(note, version, edited_at)`. Exclude
+`issue_note_revisions` from the runtime's SELECT, UPDATE and DELETE grants.
+If provisioning uses blanket table SELECT grants, revoke SELECT on that
+table before starting the service. The default owner and other-user edit
+thresholds are Developer (55) and use the owning project's note policies.
+
 `MANTIS_PILOT_COMPAT_PAGE_SIZE` selects the configured compatibility page
 size and defaults to 20. Use 0 for all results. `MANTIS_PILOT_COMPAT_STICKY`
 enables sticky-first ordering. `MANTIS_PILOT_COMPAT_TAG_SEPARATOR`

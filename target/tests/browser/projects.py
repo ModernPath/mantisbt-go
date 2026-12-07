@@ -57,9 +57,12 @@ def database_fixture(dsn):
             f"""
             GRANT USAGE ON SCHEMA {schema} TO {role};
             GRANT SELECT ON ALL TABLES IN SCHEMA {schema} TO {role};
+            REVOKE SELECT ON issue_note_revisions FROM {role};
             GRANT INSERT ON issues, issue_history, issue_submission_receipts TO {role};
             GRANT UPDATE (updated_at) ON issues TO {role};
             GRANT INSERT ON issue_notes, issue_note_activity, issue_note_receipts TO {role};
+            GRANT INSERT ON issue_note_revisions TO {role};
+            GRANT UPDATE (note, version, edited_at) ON issue_notes TO {role};
             GRANT INSERT (actor_id, scope, filter), UPDATE (filter) ON workspace_working_filters TO {role};
             GRANT USAGE ON ALL SEQUENCES IN SCHEMA {schema} TO {role};
             INSERT INTO projects
