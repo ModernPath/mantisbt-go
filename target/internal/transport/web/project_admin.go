@@ -103,6 +103,35 @@ func (s *Server) handleAdminRoute(w http.ResponseWriter, r *http.Request, path s
 			s.handleProjectMembershipRoute(w, r, projectID)
 			return true
 		}
+		for _, kind := range []string{"categories", "versions", "fields"} {
+			if strings.HasSuffix(rest, "/"+kind) {
+				projectID := strings.TrimSuffix(rest, "/"+kind)
+				if projectID == "" || strings.Contains(projectID, "/") {
+					s.adminProjectNotFound(w, r)
+					return true
+				}
+				s.handleProjectMetadataRoute(w, r, projectID, kind)
+				return true
+			}
+		}
+		if strings.HasSuffix(rest, "/workflow/effective") {
+			projectID := strings.TrimSuffix(rest, "/workflow/effective")
+			if projectID == "" || strings.Contains(projectID, "/") {
+				s.adminProjectNotFound(w, r)
+				return true
+			}
+			s.handleWorkflowAdminRoute(w, r, projectID, true)
+			return true
+		}
+		if strings.HasSuffix(rest, "/workflow") {
+			projectID := strings.TrimSuffix(rest, "/workflow")
+			if projectID == "" || strings.Contains(projectID, "/") {
+				s.adminProjectNotFound(w, r)
+				return true
+			}
+			s.handleWorkflowAdminRoute(w, r, projectID, false)
+			return true
+		}
 		if r.Method != http.MethodGet {
 			methodNotAllowed(w, "GET")
 			return true

@@ -49,6 +49,28 @@ func (s *MembershipStore) EffectiveSiteAuthority(ctx context.Context, actorID st
 	return projects.SiteAuthority(durable), nil
 }
 
+// SiteRoles returns all durable site_roles grants keyed by actor_id.
+// SR-371-0
+func (s *MembershipStore) SiteRoles(ctx context.Context) (map[string]string, error) {
+	if s == nil || s.pool == nil {
+		return nil, nil
+	}
+	rows, err := s.pool.Query(ctx, `SELECT actor_id, site_role FROM site_roles`)
+	if err != nil {
+		return nil, projects.ErrUnavailable
+	}
+	defer rows.Close()
+	out := make(map[string]string)
+	for rows.Next() {
+		var actorID, role string
+		if err := rows.Scan(&actorID, &role); err != nil {
+			return nil, projects.ErrUnavailable
+		}
+		out[actorID] = role
+	}
+	return out, rows.Err()
+}
+
 func (s *MembershipStore) effectiveAuthorityTx(ctx context.Context, tx pgx.Tx, actorID string, fallback projects.SiteAuthority) (projects.SiteAuthority, error) {
 	var durable string
 	err := tx.QueryRow(ctx, `SELECT site_role FROM site_roles WHERE actor_id = $1`, actorID).Scan(&durable)

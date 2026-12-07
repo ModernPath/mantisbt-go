@@ -10,7 +10,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"mantisbtmodern.local/pilot/internal/app"
 	"mantisbtmodern.local/pilot/internal/identity"
+	"mantisbtmodern.local/pilot/internal/issues"
 	"mantisbtmodern.local/pilot/internal/projects"
 	"mantisbtmodern.local/pilot/internal/reporting"
 )
@@ -47,6 +49,10 @@ type Server struct {
 	issueDetails         IssueDetailsReader
 	projectAdmin         projects.GovernanceReader
 	projectMembership    projects.MembershipService
+	projectMetadata      projects.MetadataService
+	siteRoleReader       identity.SiteRoleReader
+	workflowAdmin        issues.WorkflowService
+	scopedSettings       app.ScopedSettingsService
 	adminConfirm         adminConfirmTokens
 	namedViews           *namedViewEndpoints
 	csvExporter          CSVExporter
@@ -125,6 +131,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if s.handleAdminRoute(w, r, path) {
+			return
+		}
+		if s.handleAccountAdminRoute(w, r, path) {
+			return
+		}
+		if s.handleSettingsAdminRoute(w, r, path) {
 			return
 		}
 		if s.handleNamedViewsRoute(w, r, path) {
