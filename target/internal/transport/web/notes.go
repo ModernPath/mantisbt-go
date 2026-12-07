@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -8,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"html/template"
 	"io"
 	"mime"
 	"net/http"
@@ -28,7 +30,24 @@ type noteCreateHandler struct {
 type noteCreateForm struct {
 	Action, Token, SubmissionKey string
 	Attachments                  *issues.AttachmentUploadPolicy
+	AllowPrivate                 bool
+	Body, Visibility             string
 }
+
+const noteComposer = `{{define "note-composer"}}<form id="note-create-form" method="post" action="{{.Action}}"{{if .Attachments}} enctype="multipart/form-data"{{end}}>
+<input type="hidden" name="form_token" value="{{.Token}}">
+<input type="hidden" name="submission_key" value="{{.SubmissionKey}}">
+<label for="issue-note-body">Note</label><textarea id="issue-note-body" name="note" required>
+{{.Body}}</textarea>
+<label for="issue-note-visibility">Visibility</label><select id="issue-note-visibility" name="visibility">
+<option value="public"{{if ne .Visibility "private"}} selected{{end}}>Public</option>{{if .AllowPrivate}}<option value="private"{{if eq .Visibility "private"}} selected{{end}}>Private</option>{{end}}
+</select>{{template "attachment-picker" .Attachments}}<button type="submit">Add note</button></form>{{end}}`
+
+var noteAttachmentRefusal = template.Must(template.New("note-attachment-refusal").Parse(`<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Add a note · MantisBT</title></head>
+<body><main><h1>Add a note</h1><p role="alert" data-error-code="{{.Code}}">{{.Message}}</p>
+{{template "note-composer" .Form}}<p><a href="{{.ReturnURL}}">Back to issue</a></p></main>
+{{template "attachment-picker-script" .}}</body></html>` + noteComposer + attachmentPickerTemplate))
 
 type noteAttachmentPolicyReader interface {
 	NoteAttachmentFormPolicy(ctx context.Context, actor, issueID string) (issues.AttachmentUploadPolicy, error)
@@ -162,9 +181,9 @@ func (s *Server) createIssueNote(w http.ResponseWriter, r *http.Request, issue s
 	case errors.Is(err, issues.ErrAttachmentUnavailable):
 		writeIssueError(w, http.StatusNotFound, "issue_unavailable")
 	case errors.Is(err, issues.ErrAttachmentUploadTooLarge):
-		writeIssueError(w, http.StatusRequestEntityTooLarge, "attachment_upload_too_large")
+		s.restoreNoteAttachmentForm(w, r, actor, issue, form, http.StatusRequestEntityTooLarge, "attachment_upload_too_large", "The files exceed the attachment limits. Choose files again.")
 	case errors.Is(err, issues.ErrInvalidAttachmentUpload):
-		writeIssueError(w, http.StatusUnprocessableEntity, "invalid_attachment")
+		s.restoreNoteAttachmentForm(w, r, actor, issue, form, http.StatusUnprocessableEntity, "invalid_attachment", "One or more attachments are not allowed. Choose files again.")
 	case errors.Is(err, issues.ErrNoteConflict):
 		writeIssueError(w, http.StatusConflict, "submission_conflict")
 	case errors.Is(err, issues.ErrInvalidNote):
@@ -175,6 +194,47 @@ func (s *Server) createIssueNote(w http.ResponseWriter, r *http.Request, issue s
 		target := queueURL(reporting.Request{Project: result.ProjectID}, 0, issue) + "#issue-inspector"
 		http.Redirect(w, r, target, http.StatusSeeOther)
 	}
+}
+
+func (s *Server) restoreNoteAttachmentForm(w http.ResponseWriter, r *http.Request, actor, issue string, fields url.Values, status int, code, message string) {
+	if s.issueDetails == nil || !strings.Contains(r.Header.Get("Accept"), "text/html") {
+		writeIssueError(w, status, code)
+		return
+	}
+	detail, err := s.issueDetails.GetIssue(r.Context(), actor, issue)
+	if errors.Is(err, issues.ErrIssueUnavailable) || (err == nil && !detail.CanCreateNote) {
+		writeIssueError(w, http.StatusNotFound, "issue_unavailable")
+		return
+	}
+	if err != nil {
+		writeIssueError(w, http.StatusInternalServerError, "issue_read_failed")
+		return
+	}
+	if current, active := s.sessions.Actor(requestSession(r)); !active || current != actor {
+		writeIssueError(w, http.StatusUnauthorized, "session_required")
+		return
+	}
+	form := noteCreateForm{
+		Action: issueDetailPath + issue + "/notes", Token: fields.Get("form_token"), SubmissionKey: fields.Get("submission_key"),
+		AllowPrivate: detail.CanCreatePrivateNote, Body: fields.Get("note"), Visibility: fields.Get("visibility"),
+	}
+	if reader, ok := s.noteCreate.service.(noteAttachmentPolicyReader); ok {
+		if policy, err := reader.NoteAttachmentFormPolicy(r.Context(), actor, issue); err == nil {
+			form.Attachments = &policy
+		}
+	}
+	view := struct {
+		Form                     noteCreateForm
+		ReturnURL, Code, Message string
+	}{form, queueURL(reporting.Request{Project: detail.Project.ID}, 0, issue) + "#issue-inspector", code, message}
+	var body bytes.Buffer
+	if err := noteAttachmentRefusal.Execute(&body, view); err != nil {
+		writeIssueError(w, http.StatusInternalServerError, "note_form_unavailable")
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	_, _ = w.Write(body.Bytes())
 }
 
 func validNoteCreateFields(form url.Values) bool {

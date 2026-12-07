@@ -22,7 +22,7 @@ import (
 //go:embed workspace.html
 var workspaceHTML string
 
-var workspaceTemplate = template.Must(template.New("workspace").Parse(workspaceHTML + protectedHistory + `{{template "attachment-picker-script" .}}</body></html>` + attachmentPickerTemplate))
+var workspaceTemplate = template.Must(template.New("workspace").Parse(workspaceHTML + protectedHistory + `{{template "attachment-picker-script" .}}</body></html>` + noteComposer + attachmentPickerTemplate))
 
 type WorkspaceFilterParser interface {
 	Parse(context.Context, map[string][]string, *reporting.Request) error
@@ -110,6 +110,7 @@ func (s *Server) workspace(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "The note form is unavailable.", http.StatusInternalServerError)
 			return
 		}
+		view.NoteForm.AllowPrivate = view.Details.CanCreatePrivateNote
 		if reader, ok := s.noteCreate.service.(noteAttachmentPolicyReader); ok {
 			policy, err := reader.NoteAttachmentFormPolicy(r.Context(), actorID, view.Details.ID)
 			if err == nil {

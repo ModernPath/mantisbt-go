@@ -42,14 +42,19 @@ func newAttachmentRemovalFixture(t *testing.T) attachmentUploadFixture {
 
 func removalRequest(t *testing.T, f attachmentUploadFixture, method, path, session, body string, tokens ...string) (int, string, http.Header) {
 	t.Helper()
+	return requestRemovalFromOrigin(t, f, method, path, session, body, testOrigin, tokens...)
+}
+
+func requestRemovalFromOrigin(t *testing.T, f attachmentUploadFixture, method, path, session, body, origin string, tokens ...string) (int, string, http.Header) {
+	t.Helper()
 	request, err := http.NewRequest(method, f.https.URL+path, strings.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
 	}
 	request.Host = testAuthority
 	request.AddCookie(&http.Cookie{Name: sessionCookie, Value: session})
-	if method != http.MethodGet {
-		request.Header.Set("Origin", testOrigin)
+	if method != http.MethodGet && origin != "" {
+		request.Header.Set("Origin", origin)
 	}
 	if method == http.MethodPost {
 		request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -150,6 +155,18 @@ func TestAttachmentRemovalHTTPConfirmation(t *testing.T) {
 		t.Fatalf("Inspector confirmation %d %s", status, body)
 	}
 	encoded := url.Values{"confirmation": []string{form[1]}}.Encode()
+	for _, origin := range []string{"", "https://foreign.invalid"} {
+		status, body, _ := requestRemovalFromOrigin(t, f, http.MethodPost, note+"/remove", f.session, encoded, origin)
+		if status != http.StatusForbidden {
+			t.Fatalf("Inspector removal with Origin %q = %d %s", origin, status, body)
+		}
+	}
+	var files, events int
+	if err := f.admin.QueryRow(context.Background(), `SELECT (SELECT count(*) FROM issue_attachments
+		WHERE (id=$1 AND bytes='one') OR (id=$2 AND bytes='two') OR (id=$3 AND bytes='abc')),
+		(SELECT count(*) FROM issue_attachment_activity)`, removeFileA, removeFileB, removeNoteFile).Scan(&files, &events); err != nil || files != 3 || events != 0 {
+		t.Fatalf("refusal batch changed files or activity: files=%d events=%d err=%v", files, events, err)
+	}
 	status, body, headers := removalRequest(t, f, http.MethodPost, note+"/remove", f.session, encoded)
 	if status != 303 || !strings.Contains(headers.Get("Location"), uploadIssueA) {
 		t.Fatalf("Inspector removal %d %s", status, body)
@@ -169,6 +186,25 @@ func TestAttachmentRemovalPostgresAtomicScope(t *testing.T) {
 	f.server.attachmentRemoval.now = func() time.Time { return issuedAt }
 	f.exec(t, `INSERT INTO issue_attachment_source_aliases(source_instance,source_entity,source_file_id,attachment_id)
 		VALUES ('legacy-a','note_file','172',$1)`, removeNoteFile)
+	type retainedState struct {
+		siblings, note, issues string
+		updatedAt              time.Time
+	}
+	snapshot := func() retainedState {
+		t.Helper()
+		var state retainedState
+		err := f.admin.QueryRow(context.Background(), `SELECT
+			(SELECT jsonb_agg(to_jsonb(a) ORDER BY a.id)::text FROM issue_attachments a WHERE a.id IN ($1,$2)),
+			(SELECT to_jsonb(n)::text FROM issue_notes n WHERE n.id=$3),
+			(SELECT jsonb_agg(CASE WHEN i.id=$4 THEN to_jsonb(i)-'updated_at' ELSE to_jsonb(i) END ORDER BY i.id)::text FROM issues i),
+			(SELECT updated_at FROM issues WHERE id=$4)`, removeFileA, removeFileB, uploadNote, issue).Scan(
+			&state.siblings, &state.note, &state.issues, &state.updatedAt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return state
+	}
+	before := snapshot()
 	f.exec(t, `CREATE FUNCTION reject_attachment_removal() RETURNS trigger LANGUAGE plpgsql AS $$
 		BEGIN RAISE EXCEPTION 'fixture remove event fault'; END; $$;
 		CREATE TRIGGER reject_attachment_removal BEFORE INSERT ON issue_attachment_activity
@@ -186,12 +222,19 @@ func TestAttachmentRemovalPostgresAtomicScope(t *testing.T) {
 	if status != 200 || body != "abc" {
 		t.Fatalf("faulted removal changed bytes: %d %q", status, body)
 	}
+	if after := snapshot(); after != before {
+		t.Fatalf("faulted removal changed sibling, note, or issue state: before=%+v after=%+v", before, after)
+	}
 	f.exec(t, `DROP TRIGGER reject_attachment_removal ON issue_attachment_activity`)
 	for _, want := range []int{204, 404} {
 		status, body, _ := removalRequest(t, f, http.MethodDelete, path, f.session, "", token)
 		if status != want {
 			t.Fatalf("removal = %d %s, want %d", status, body, want)
 		}
+	}
+	after := snapshot()
+	if after.siblings != before.siblings || after.note != before.note || after.issues != before.issues || !after.updatedAt.After(before.updatedAt) {
+		t.Fatalf("successful removal changed retained state or failed to advance the owning issue timestamp: before=%+v after=%+v", before, after)
 	}
 	type counts struct{ attachments, note, events, aliases int }
 	var got counts

@@ -129,8 +129,8 @@ def compare_form_capture(captures, actual):
 def seed_form_policy(dsn, schema):
     projects.psql(dsn, f"""
         INSERT INTO {schema}.issue_attachment_upload_policies
-            (project_id, max_file_bytes, max_files, allowed_extensions)
-        VALUES ('{projects.PUBLIC_PROJECT}', {PICKER_LIMIT}, 2, ARRAY['txt']);
+            (project_id, max_file_bytes, max_files, allowed_extensions, media_types)
+        VALUES ('{projects.PUBLIC_PROJECT}', {PICKER_LIMIT}, 2, ARRAY['txt'], '{{"txt":"text/plain"}}');
     """)
 
 
@@ -320,6 +320,17 @@ def assert_picker_boundaries(form, parent_input):
 # TestCase c9253e72-bdca-47b7-ab41-2e6ac67e5972.
 def test_attachment_picker_configuration(page, base, dsn, schema):
     report = open_report_form(page, base, "Synthetic configured attachment picker")
+    summary = report.get_by_label("Summary").input_value()
+    category = report.get_by_label("Category").input_value()
+    description = report.get_by_label("Description").input_value()
+    _, field = attachment_picker(report)
+    picker_select(field, "mislabelled.txt", b"%PDF-1.7\n")
+    refused = submit_parent(page, base, report, "Submit issue", "/workspace/issues")
+    assert refused.status == 422, refused.status
+    expect(page.get_by_role("alert")).to_contain_text("attachments are not allowed")
+    expect(report.get_by_label("Summary")).to_have_value(summary)
+    expect(report.get_by_label("Category")).to_have_value(category)
+    expect(report.get_by_label("Description")).to_have_value(description)
     assert_picker_boundaries(report, report.get_by_label("Summary"))
     issue = destination_issue(submit_parent(page, base, report, "Submit issue", "/workspace/issues"))
     stored = stored_parent_files(dsn, schema, issue)
@@ -329,6 +340,14 @@ def test_attachment_picker_configuration(page, base, dsn, schema):
     assert stored_activity_actors(dsn, schema, issue) == [note_journey.AUTHOR, note_journey.AUTHOR]
     note_body = "Synthetic configured note picker"
     note = open_note_form(page, base, note_body)
+    _, field = attachment_picker(note)
+    picker_select(field, "mislabelled.txt", b"%PDF-1.7\n")
+    refused = submit_parent(page, base, note, "Add note", f"/workspace/api/issues/{note_journey.ISSUE}/notes")
+    assert refused.status == 422, refused.status
+    expect(page.get_by_role("alert")).to_contain_text("attachments are not allowed")
+    note = page.locator("#note-create-form")
+    expect(note.get_by_label("Note", exact=True)).to_have_value(note_body)
+    expect(note.get_by_label("Visibility")).to_have_value("private")
     assert_picker_boundaries(note, note.get_by_label("Note", exact=True))
     note_issue = destination_issue(
         submit_parent(page, base, note, "Add note", f"/workspace/api/issues/{note_journey.ISSUE}/notes")
@@ -475,11 +494,14 @@ def observe_attachment_removal(author, base, password, dsn, schema):
     left_intact = fixtures.matches_file(content(fixtures.PUBLIC_FILE), fixtures.ISSUE_NAME, fixtures.ISSUE_BYTES)
     confirmation(fixtures.PUBLIC_FILE)
     submit()
+    expect(author.locator(f'[data-attachment-id="{fixtures.PUBLIC_FILE}"]')).to_have_count(0)
     removed_issue_file = content(fixtures.PUBLIC_FILE)
     fixtures.assert_refused(removed_issue_file, 404)
 
     confirmation(fixtures.NOTE_FILE)
     submit()
+    expect(author.locator(f'[data-attachment-id="{fixtures.NOTE_FILE}"]')).to_have_count(0)
+    expect(author.locator(f'[data-attachment-id="{fixtures.IMAGE_FILE}"]')).to_be_visible()
     removed_note_file = content(fixtures.NOTE_FILE)
     fixtures.assert_refused(removed_note_file, 404)
     expect(author.locator(f'[data-imported-note-id="{fixtures.NOTE}"]')).to_be_visible()
