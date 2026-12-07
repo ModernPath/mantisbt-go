@@ -52,6 +52,8 @@ python3 tests/browser/projects.py
 MANTIS_PILOT_QUEUE_FILTER_INTEGRATED=1 python3 tests/browser/workspace_queue.py
 python3 tests/browser/workspace_compatibility.py
 python3 tests/browser/note_journey.py
+python3 tests/browser/note_replay.py
+python3 tests/browser/note_replay.py --break-expectation acting-editor
 
 python3 tests/browser/report_replay.py
 python3 tests/browser/report_replay.py --break-expectation summary
