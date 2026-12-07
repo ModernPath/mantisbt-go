@@ -19,7 +19,7 @@ type lifecycleChild struct {
 // A Resolve or Close transaction locks its own issue and all outgoing children
 // in UUID order. Child status writers already lock their own issue row, and
 // relationship writers take the same endpoint rows before the dependency guard.
-func (r *IssueReader) lockLifecycleDependencyScope(ctx context.Context, tx pgx.Tx, actor, issueID string) (issueWriteState, []lifecycleChild, error) {
+func (r *IssueReader) lockLifecycleDependencyScope(ctx context.Context, tx pgx.Tx, actor, issueID, handler string) (issueWriteState, []lifecycleChild, error) {
 	state, err := r.readLifecycleActorState(ctx, tx, actor, issueID)
 	if err != nil {
 		return issueWriteState{}, nil, err
@@ -29,8 +29,15 @@ func (r *IssueReader) lockLifecycleDependencyScope(ctx context.Context, tx pgx.T
 		return issueWriteState{}, nil, err
 	}
 	const shared = `SELECT pg_advisory_xact_lock_shared(issue_attachment_authorization_key(current_schema(), $1, $2))`
-	if _, err := tx.Exec(ctx, shared, "actor", actor); err != nil {
-		return issueWriteState{}, nil, err
+	actors := []string{actor}
+	if handler != "" && handler != actor {
+		actors = append(actors, handler)
+	}
+	slices.Sort(actors)
+	for _, guardedActor := range actors {
+		if _, err := tx.Exec(ctx, shared, "actor", guardedActor); err != nil {
+			return issueWriteState{}, nil, err
+		}
 	}
 	ownerIDs := []string{state.projectID}
 	issueIDs := []string{issueID}
@@ -88,9 +95,9 @@ func (r *IssueReader) readLifecycleActorState(ctx context.Context, tx pgx.Tx, ac
 		return state, err
 	}
 	err = tx.QueryRow(ctx, cte+`SELECT id::text, project_id::text, read_role, write_revision,
-		reporter_id, status, legacy_status, resolution, legacy_resolution
+		reporter_id, status, legacy_status, resolution, legacy_resolution, assignee_id
 		FROM authorized_issues WHERE id=$4::uuid`, append(args, issueID)...).Scan(&state.issueID, &state.projectID,
-		&state.role, &state.revision, &state.reporter, &state.status, &state.numericStatus, &state.resolution, &state.numericResolution)
+		&state.role, &state.revision, &state.reporter, &state.status, &state.numericStatus, &state.resolution, &state.numericResolution, &state.assignee)
 	if errors.Is(err, pgx.ErrNoRows) {
 		err = issues.ErrIssueUnavailable
 	}

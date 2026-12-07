@@ -18,7 +18,7 @@ func (r *IssueReader) ChangeIssueLifecycle(ctx context.Context, actor string, dr
 	if actor == "" || !issues.ValidID(draft.IssueID) {
 		return issues.IssueLifecycleWriteResult{}, issues.ErrIssueUnavailable
 	}
-	if draft.Revision < 1 {
+	if draft.Revision < 1 || (draft.Request.Handler != nil && !issues.ValidResolveHandler(*draft.Request.Handler)) {
 		return issues.IssueLifecycleWriteResult{}, issues.ErrInvalidLifecycleAction
 	}
 	for range 2 {
@@ -42,12 +42,16 @@ func (r *IssueReader) changeIssueLifecycle(ctx context.Context, actor string, dr
 	}
 	defer rollbackNoteTransaction(tx)
 	fieldAction, needsFields := lifecycleFieldAction(draft.Request.Action)
+	var handler string
+	if draft.Request.Action == issues.ResolveIssue {
+		handler = val(draft.Request.Handler)
+	}
 	var state issueWriteState
 	var children []lifecycleChild
 	if needsFields && r.lifecycleFields != nil {
-		state, children, err = r.lockLifecycleDependencyScope(ctx, tx, actor, draft.IssueID)
+		state, children, err = r.lockLifecycleDependencyScope(ctx, tx, actor, draft.IssueID, handler)
 	} else {
-		state, err = r.lockIssueWrite(ctx, tx, actor, draft.IssueID, "")
+		state, err = r.lockIssueWrite(ctx, tx, actor, draft.IssueID, handler)
 	}
 	if err != nil {
 		return result, err
@@ -70,7 +74,27 @@ func (r *IssueReader) changeIssueLifecycle(ctx context.Context, actor string, dr
 		current.ActorRole = *state.role
 	}
 	workflow := lifecyclePolicy(policy)
-	decision, err := issues.DecideIssueTransition(workflow, current, draft.Request, issues.LifecycleChecks{})
+	checks := issues.LifecycleChecks{}
+	decision, err := issues.DecideIssueTransition(workflow, current, draft.Request, checks)
+	if errors.Is(err, issues.ErrLifecycleHandler) {
+		if state.revision != draft.Revision {
+			return result, issues.ErrIssueLifecycleStale
+		}
+		if current.ActorRole < policy.AssignThreshold {
+			return result, issues.ErrLifecycleForbidden
+		}
+		if r.profiles == nil {
+			return result, issues.ErrLifecycleHandler
+		}
+		if handlerErr := r.checkIssueHandler(ctx, tx, state.projectID, handler, policy.HandleThreshold); handlerErr != nil {
+			if errors.Is(handlerErr, issues.ErrIssueHandlerUnavailable) {
+				return result, issues.ErrLifecycleHandler
+			}
+			return result, handlerErr
+		}
+		checks.Handler = issues.LifecycleAllowed
+		decision, err = issues.DecideIssueTransition(workflow, current, draft.Request, checks)
+	}
 	if needsFields && r.lifecycleFields != nil && errors.Is(err, issues.ErrLifecycleFields) {
 		// Reaching the fields check means classification, action authorization,
 		// resolution, and the explicit-handler guard have already passed.
@@ -88,9 +112,8 @@ func (r *IssueReader) changeIssueLifecycle(ctx context.Context, actor string, dr
 		if dependencyErr != nil {
 			return result, dependencyErr
 		}
-		decision, err = issues.DecideIssueTransition(workflow, current, draft.Request, issues.LifecycleChecks{
-			RequiredFields: issues.LifecycleAllowed, Dependencies: dependencies,
-		})
+		checks.RequiredFields, checks.Dependencies = issues.LifecycleAllowed, dependencies
+		decision, err = issues.DecideIssueTransition(workflow, current, draft.Request, checks)
 	}
 	if err != nil {
 		return result, err
@@ -121,19 +144,24 @@ func (r *IssueReader) changeIssueLifecycle(ctx context.Context, actor string, dr
 		return issues.IssueLifecycleWriteResult{}, issues.ErrLifecycleUnavailable
 	}
 	writeResolution := decision.Action == issues.ReopenIssue || beforeResolution.Code != afterResolution.Code
-	var changedAt time.Time
-	err = tx.QueryRow(ctx, `UPDATE issues SET status=$2,legacy_status=$3,
+	fields := make(map[string]issueChangeValue, 3)
+	addIssueChange(fields, "status", beforeStatus.Key, afterStatus.Key)
+	addIssueChange(fields, "resolution", beforeResolution.Key, afterResolution.Key)
+	update := `UPDATE issues SET status=$2,legacy_status=$3,
 		resolution=CASE WHEN $4 THEN $5 ELSE resolution END,
 		legacy_resolution=CASE WHEN $4 THEN $6 ELSE legacy_resolution END,
-		write_revision=write_revision+1,updated_at=clock_timestamp()
-		WHERE id=$1::uuid RETURNING write_revision,updated_at`, state.issueID, afterStatus.Key,
-		afterStatus.Code, writeResolution, afterResolution.Key, afterResolution.Code).Scan(&result.Revision, &changedAt)
+		write_revision=write_revision+1,updated_at=clock_timestamp()`
+	args := []any{state.issueID, afterStatus.Key, afterStatus.Code, writeResolution, afterResolution.Key, afterResolution.Code}
+	if decision.Handler != nil && val(decision.Handler) != val(state.assignee) {
+		update += `,assignee_id=$7`
+		args = append(args, *decision.Handler)
+		fields["assignee"] = issueChangeValue{state.assignee, decision.Handler}
+	}
+	var changedAt time.Time
+	err = tx.QueryRow(ctx, update+` WHERE id=$1::uuid RETURNING write_revision,updated_at`, args...).Scan(&result.Revision, &changedAt)
 	if err != nil {
 		return issues.IssueLifecycleWriteResult{}, err
 	}
-	fields := make(map[string]issueChangeValue, 2)
-	addIssueChange(fields, "status", beforeStatus.Key, afterStatus.Key)
-	addIssueChange(fields, "resolution", beforeResolution.Key, afterResolution.Key)
 	if err := appendIssueChange(ctx, tx, state.issueID, result.Revision, actor, changedAt, fields, nil, kind); err != nil {
 		return issues.IssueLifecycleWriteResult{}, err
 	}

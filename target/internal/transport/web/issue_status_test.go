@@ -125,13 +125,15 @@ func TestIssueLifecycleHTTPSAdmission(t *testing.T) {
 	}
 }
 
-// Epic 943 S1 parses only the action, revision and optional numeric values.
+// Epic 943 S1 parses the action, revision, optional numeric values and an opaque handler.
 func TestIssueLifecycleStrictJSON(t *testing.T) {
 	issueID := workspaceFixtureID(801)
 	for _, body := range []string{
 		`null`, `[]`, `{}`, `{"action":"reopen"}`, `{"revision":1}`,
 		`{"action":"reopen","revision":1,"actor":"override"}`,
-		`{"action":"resolve","revision":1,"status":80,"resolution":20,"handler":"override"}`,
+		`{"action":"resolve","revision":1,"status":80,"resolution":20,"handler":null}`,
+		`{"action":"resolve","revision":1,"status":80,"resolution":20,"handler":"a","han\u0064ler":"b"}`,
+		`{"action":"resolve","revision":1,"status":80,"resolution":20,"fields":{"unknown":"value"}}`,
 		`{"action":"reopen","Revision":1}`, `{"action":"reopen","revision":1,"revision":1}`,
 		`{"action":"reopen","revision":1,"rev\u0069sion":1}`,
 		`{"action":"reopen","action":"change_status","revision":1}`,
@@ -151,6 +153,10 @@ func TestIssueLifecycleStrictJSON(t *testing.T) {
 		draft.Request.Status != nil || draft.Request.Resolution != nil || draft.Request.Handler != nil {
 		t.Fatalf("dedicated action preserves omitted fields: %+v, %v", draft, err)
 	}
+	draft, err = decodeIssueLifecycle([]byte(`{"action":"resolve","revision":1,"status":80,"resolution":20,"handler":"actor-123"}`), issueID)
+	if err != nil || draft.Request.Handler == nil || *draft.Request.Handler != "actor-123" {
+		t.Fatalf("explicit handler must bind as an opaque actor identifier: %+v, %v", draft, err)
+	}
 }
 
 func TestIssueLifecycleScopedErrors(t *testing.T) {
@@ -164,6 +170,7 @@ func TestIssueLifecycleScopedErrors(t *testing.T) {
 		{issues.ErrIssueLifecycleStale, 409, "issue_revision_stale"},
 		{issues.ErrInvalidLifecycleAction, 422, "invalid_lifecycle_action"},
 		{issues.ErrLifecycleFields, 422, "lifecycle_fields_unavailable"},
+		{issues.ErrLifecycleHandler, 422, "lifecycle_handler_unavailable"},
 		{issues.ErrLifecycleDependencies, 422, "lifecycle_dependencies_blocked"},
 		{issues.ErrLifecycleUnavailable, 503, "lifecycle_unavailable"},
 		{errors.New("fixture internal transaction error"), 500, "issue_lifecycle_failed"},

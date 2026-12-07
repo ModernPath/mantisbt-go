@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
+	"unicode/utf8"
 
 	"mantisbtmodern.local/pilot/internal/projects"
 )
@@ -70,6 +72,13 @@ type LifecycleRequest struct {
 	Handler            *string
 }
 
+// ValidResolveHandler checks the explicit opaque actor identifier. An omitted
+// handler keeps the issue's assignee, and Resolve never clears a handler.
+func ValidResolveHandler(handler string) bool {
+	return handler != "" && len(handler) <= 255 && utf8.ValidString(handler) &&
+		strings.TrimSpace(handler) == handler && !strings.ContainsRune(handler, 0)
+}
+
 type LifecycleDecision uint8
 
 const (
@@ -102,7 +111,7 @@ func DecideIssueTransition(policy LifecyclePolicy, current LifecycleState, reque
 		return LifecycleResult{}, err
 	}
 	action := classifyLifecycleTransition(ranks, destination, policy)
-	if action == "" || action != request.Action || (request.Handler != nil && action != ResolveIssue) {
+	if action == "" || action != request.Action || (request.Handler != nil && (action != ResolveIssue || !ValidResolveHandler(*request.Handler))) {
 		return LifecycleResult{}, ErrInvalidLifecycleAction
 	}
 	if !policy.permitsLifecycleAction(current, action, destination, ranks) ||

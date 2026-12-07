@@ -140,7 +140,7 @@ func decodeIssueLifecycle(body []byte, issueID string) (issues.IssueLifecycleDra
 		return issues.IssueLifecycleDraft{}, invalid
 	}
 	draft := issues.IssueLifecycleDraft{IssueID: issueID}
-	seen := make(map[string]bool, 4)
+	seen := make(map[string]bool, 5)
 	for decoder.More() {
 		member, err := decoder.Token()
 		field, isString := member.(string)
@@ -162,6 +162,12 @@ func decodeIssueLifecycle(body []byte, issueID string) (issues.IssueLifecycleDra
 			default:
 				return issues.IssueLifecycleDraft{}, invalid
 			}
+		case "handler":
+			var handler string
+			if !validIssuePatchString(value) || json.Unmarshal(value, &handler) != nil || !issues.ValidResolveHandler(handler) {
+				return issues.IssueLifecycleDraft{}, invalid
+			}
+			draft.Request.Handler = &handler
 		case "revision", "status", "resolution":
 			bits := 32
 			if field == "revision" {
@@ -205,6 +211,8 @@ func writeIssueLifecycleError(w http.ResponseWriter, err error) {
 		writeIssueError(w, http.StatusConflict, "issue_revision_stale")
 	case errors.Is(err, issues.ErrInvalidLifecycleAction):
 		writeIssueError(w, http.StatusUnprocessableEntity, "invalid_lifecycle_action")
+	case errors.Is(err, issues.ErrLifecycleHandler):
+		writeIssueError(w, http.StatusUnprocessableEntity, "lifecycle_handler_unavailable")
 	case errors.Is(err, issues.ErrLifecycleFields):
 		writeIssueError(w, http.StatusUnprocessableEntity, "lifecycle_fields_unavailable")
 	case errors.Is(err, issues.ErrLifecycleDependencies):
