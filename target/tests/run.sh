@@ -54,7 +54,8 @@ python3 tests/browser/workspace_compatibility.py
 
 python3 tests/browser/report_replay.py
 python3 tests/browser/report_replay.py --break-expectation summary
-python3 tests/browser/report_replay.py --break-expectation visibility
+python3 tests/browser/report_replay.py --case readback
+python3 tests/browser/report_replay.py --case readback --break-expectation visibility
 
 for queue_case in ordinary-ur ordinary-sr; do
   python3 tests/browser/workspace_queue_replay.py "$queue_case"

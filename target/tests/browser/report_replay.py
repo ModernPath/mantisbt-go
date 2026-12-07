@@ -14,13 +14,16 @@ from playwright.sync_api import expect, sync_playwright
 from projects import CATEGORY, PUBLIC_PROJECT, database_fixture, fixture_connection, psql, running_server
 
 
-FIXTURE = Path(__file__).with_name("testdata") / "legacy_report.json"
+FIXTURES = Path(__file__).with_name("testdata")
+REPORT_FIXTURE = FIXTURES / "legacy_report.json"
+READBACK_FIXTURE = FIXTURES / "legacy_issue_readback.json"
 ACTOR_IDS = {"demo_reporter": "fixture-pilot"}
 USERNAMES = {"demo_reporter": "pilot"}
 STATUSES = {10: "new"}
 RESOLUTIONS = {10: "open"}
 VISIBILITIES = {10: "public"}
 EVENTS = {1: "issue_created"}
+RENDERED_EVENTS = {"New Issue": "issue_created"}
 UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 
 
@@ -108,11 +111,7 @@ def projection_differences(actual, expected):
             if field not in actual or field not in expected or actual[field] != expected[field]}
 
 
-# UR-265/UR-270 report replay TestCase 42bf8b1b-ff01-47b2-acdd-e8f66fe64ed6.
-# UR-265/UR-270 report break TestCase f9f4308a-e212-4ff2-9c98-d4d09a7f5b15.
-# UR-270 readback replay TestCase eac7e750-d427-4729-839c-77ea22b6f8d4.
-# UR-270 readback break TestCase 4263a12c-0f34-4251-8191-6f7af0a64493.
-def replay_report(page, base, password, dsn, schema, reference, break_expectation):
+def submit_report(page, base, password, dsn, schema, reference):
     capture = reference["capture"]
     inputs = capture["inputs"]
     counts = capture["issue_count"]
@@ -151,47 +150,96 @@ def replay_report(page, base, password, dsn, schema, reference, break_expectatio
     assert not (destination.scheme or destination.netloc or destination.fragment)
     assert params == {"project": [PUBLIC_PROJECT], "issue": [issue_id]}
     expect(page).to_have_url(base + location)
+    return issue_id
 
+
+def observe_report(page, base, dsn, schema, reference, issue_id):
+    capture = reference["capture"]
+    inputs = capture["inputs"]
+    counts = capture["issue_count"]
     row = page.locator(f'#issue-queue tr[data-issue-id="{issue_id}"]')
     expect(row.get_by_role("link", name=inputs["summary"])).to_be_visible()
     inspector = page.locator("#issue-inspector")
     for field in ("summary", "description", "steps_to_reproduce", "additional_info"):
         expect(inspector.get_by_text(inputs[field], exact=True)).to_be_visible()
 
-    expected_detail, expected_durable = expected_projections(reference, issue_id)
-    for field in ("status", "resolution", "visibility", "category", "reporter"):
+    expected_detail, _ = expected_projections(reference, issue_id)
+    for field in ("status", "resolution", "category", "reporter"):
         expect(inspector.locator(f"[data-issue-{field}]")).to_have_text(expected_detail[field])
-    history = inspector.locator("[data-issue-history] li")
-    event, = expected_detail["history"]
-    expect(history).to_have_count(1)
-    expect(history).to_have_attribute("data-history-type", event["type"])
-    expect(history).to_contain_text(event["actor"])
-
     response = page.request.get(base + "/workspace/api/issues/" + issue_id)
     assert response.status == 200 and response.headers["cache-control"] == "no-store"
     actual_detail = response.json()
     actual_durable = persisted_issue(dsn, schema, issue_id)
     assert row_counts(dsn, schema) == [counts["after"], capture["stored"]["history_rows"], 1]
 
-    expected_mismatches = set()
-    if break_expectation:
-        expected_detail[break_expectation] = {
-            "summary": inputs["summary"] + " [changed expectation]",
-            "visibility": "private",
-        }[break_expectation]
-        expected_durable[break_expectation] = expected_detail[break_expectation]
-        expected_mismatches = {break_expectation}
+    return inspector, actual_detail, actual_durable
+
+
+def assert_rendered_history(inspector, visibility, event_type, actor):
+    expect(inspector.locator("[data-issue-visibility]")).to_have_text(visibility)
+    history = inspector.locator("[data-issue-history] li")
+    expect(history).to_have_count(1)
+    expect(history).to_have_attribute("data-history-type", event_type)
+    expect(history).to_have_text(f"{event_type} · {actor}")
+
+
+def compare_projections(actual_detail, expected_detail, actual_durable, expected_durable, changed=None):
+    expected_mismatches = {changed} if changed else set()
     detail_mismatches = projection_differences(actual_detail, expected_detail)
     durable_mismatches = projection_differences(actual_durable, expected_durable)
     assert detail_mismatches == expected_mismatches, f"API projection mismatches: {detail_mismatches}"
     assert durable_mismatches == expected_mismatches, f"PostgreSQL projection mismatches: {durable_mismatches}"
 
 
+# UR-265/UR-270 report replay TestCase 42bf8b1b-ff01-47b2-acdd-e8f66fe64ed6.
+# UR-265/UR-270 report break TestCase f9f4308a-e212-4ff2-9c98-d4d09a7f5b15.
+def replay_report(page, base, password, dsn, schema, reference, changed):
+    issue_id = submit_report(page, base, password, dsn, schema, reference)
+    inspector, actual_detail, actual_durable = observe_report(page, base, dsn, schema, reference, issue_id)
+    expected_detail, expected_durable = expected_projections(reference, issue_id)
+    event, = expected_detail["history"]
+    assert_rendered_history(inspector, expected_detail["visibility"], event["type"], event["actor"])
+    if changed:
+        changed_summary = expected_detail["summary"] + " [changed expectation]"
+        expected_detail["summary"] = changed_summary
+        expected_durable["summary"] = changed_summary
+    compare_projections(actual_detail, expected_detail, actual_durable, expected_durable, changed)
+
+
+# UR-270 readback replay TestCase eac7e750-d427-4729-839c-77ea22b6f8d4.
+# UR-270 readback break TestCase 4263a12c-0f34-4251-8191-6f7af0a64493.
+def replay_readback(page, base, password, dsn, schema, reference, changed):
+    # The report capture supplies setup inputs. The independent UR-55 capture
+    # supplies the assertions for visibility, event type and reporter attribution.
+    readback = json.loads(READBACK_FIXTURE.read_text())
+    rendered = readback["rendered"]
+    stored_event = readback["stored_event"]
+    assert stored_event["reporter_attributed"]
+    issue_id = submit_report(page, base, password, dsn, schema, reference)
+    inspector, actual_detail, actual_durable = observe_report(page, base, dsn, schema, reference, issue_id)
+    assert_rendered_history(inspector, rendered["visibility"], RENDERED_EVENTS[rendered["event"]],
+                            USERNAMES[rendered["actor"]])
+
+    # Retain exact checks of the rest of the report projection and compare the
+    # supplemental fields against their own capture rather than the setup data.
+    expected_detail, expected_durable = expected_projections(reference, issue_id)
+    expected_visibility = "private" if changed else VISIBILITIES[readback["stored_visibility"]]
+    for expected, actors in ((expected_detail, USERNAMES), (expected_durable, ACTOR_IDS)):
+        reporter = actors[stored_event["actor"]]
+        expected.update(visibility=expected_visibility, reporter=reporter,
+                        history=[{"type": EVENTS[stored_event["type"]], "actor": reporter}])
+    compare_projections(actual_detail, expected_detail, actual_durable, expected_durable, changed)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--case", choices=("report", "readback"), default="report")
     parser.add_argument("--break-expectation", choices=("summary", "visibility"))
     args = parser.parse_args()
-    reference = json.loads(FIXTURE.read_text())
+    if args.break_expectation and args.break_expectation != {"report": "summary", "readback": "visibility"}[args.case]:
+        parser.error("the selected break expectation does not apply to this case")
+    replay = {"report": replay_report, "readback": replay_readback}[args.case]
+    reference = json.loads(REPORT_FIXTURE.read_text())
     inputs = reference["capture"]["inputs"]
     dsn = fixture_connection()
     password = secrets.token_urlsafe(24)
@@ -203,13 +251,13 @@ def main():
                     browser = runtime.chromium.launch(channel=os.environ.get("MANTIS_PILOT_BROWSER_CHANNEL"))
                     try:
                         page = browser.new_page(ignore_https_errors=True)
-                        replay_report(page, base, password, dsn, schema, reference, args.break_expectation)
+                        replay(page, base, password, dsn, schema, reference, args.break_expectation)
                     finally:
                         browser.close()
     if args.break_expectation:
-        print(f"Report replay comparator rejected the changed {args.break_expectation} in API and database output.")
+        print(f"{args.case.capitalize()} replay comparator rejected the changed {args.break_expectation} in API and database output.")
     else:
-        print("Pinned report replay matched the browser, API and independently read PostgreSQL results.")
+        print(f"Pinned {args.case} replay matched the browser, API and independently read PostgreSQL results.")
 
 
 if __name__ == "__main__":
