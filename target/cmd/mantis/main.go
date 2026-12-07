@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"mantisbtmodern.local/pilot/internal/app"
 	"mantisbtmodern.local/pilot/internal/identity"
+	identitypg "mantisbtmodern.local/pilot/internal/identity/postgres"
 	"mantisbtmodern.local/pilot/internal/issues"
 	reportstore "mantisbtmodern.local/pilot/internal/issues/postgres"
 	"mantisbtmodern.local/pilot/internal/operations"
@@ -124,6 +125,10 @@ func main() {
 		handler.AttachQueue(queue)
 		handler.AttachCSVExporter(queue)
 		handler.AttachScopedSettings(app.ScopedSettings{Store: queuestore.NewSettings(pool), DefaultPageSize: pageSize})
+		recoveryStore := identitypg.NewRecoveryStore(pool)
+		sessions.AttachVerifierStore(recoveryStore)
+		handler.AttachRecovery(identity.NewRecoveryService(recoveryStore, nil, sessions, time.Now))
+		handler.AttachPreferences(identity.NewPreferenceService(identitypg.NewPreferenceStore(pool), time.Now))
 		if err := handler.AttachCompatibilityFilters(filterConfig, queuestore.FilterStore{Pool: pool, AuthorizeProject: queueAccess.Project}, queue); err != nil {
 			log.Fatal("could not initialize compatibility filters")
 		}

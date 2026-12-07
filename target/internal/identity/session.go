@@ -1,6 +1,7 @@
 package identity
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -41,14 +42,44 @@ type session struct {
 
 // Service owns the in-process pilot session and the disposable account registry.
 type Service struct {
-	accounts   map[string]Account
-	byUsername map[string]Account
-	now        func() time.Time
-	dummy      []byte
-	mu         sync.Mutex
-	sessions   map[[sha256.Size]byte]session
-	proofs     map[[sha256.Size]byte]time.Time
-	ended      []func(SessionBinding)
+	accounts      map[string]Account
+	byUsername    map[string]Account
+	verifierStore VerifierStore
+	now           func() time.Time
+	dummy         []byte
+	mu            sync.Mutex
+	sessions      map[[sha256.Size]byte]session
+	proofs        map[[sha256.Size]byte]time.Time
+	ended         []func(SessionBinding)
+}
+
+// AttachVerifierStore wires a durable verifier overlay consulted by Begin and ConfirmRecentProof.
+// SR-376-0
+func (s *Service) AttachVerifierStore(store VerifierStore) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.verifierStore = store
+}
+
+// InvalidateActorSessions ends active sessions for actorID, optionally preserving exceptToken.
+// SR-376-0
+func (s *Service) InvalidateActorSessions(actorID, exceptToken string) {
+	var exceptKey [sha256.Size]byte
+	hasExcept := exceptToken != ""
+	if hasExcept {
+		exceptKey = sha256.Sum256([]byte(exceptToken))
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for key, entry := range s.sessions {
+		if entry.actorID != actorID {
+			continue
+		}
+		if hasExcept && key == exceptKey {
+			continue
+		}
+		s.removeLocked(key)
+	}
 }
 
 var dummyVerifier = sync.OnceValues(func() ([]byte, error) {
@@ -104,6 +135,14 @@ func (s *Service) Begin(username, password, previous string) (string, bool, erro
 	verifier := s.dummy
 	if exists {
 		verifier = []byte(account.Verifier)
+		s.mu.Lock()
+		vs := s.verifierStore
+		s.mu.Unlock()
+		if vs != nil {
+			if override, ok, err := vs.LookupVerifier(context.Background(), account.ID); err == nil && ok {
+				verifier = []byte(override)
+			}
+		}
 	}
 	if len(password) == 0 || len(password) > 72 {
 		return "", false, nil
@@ -231,7 +270,16 @@ func (s *Service) ConfirmRecentProof(token, password string) bool {
 	if !ok || !account.Enabled {
 		return false
 	}
-	if bcrypt.CompareHashAndPassword([]byte(account.Verifier), []byte(password)) != nil {
+	verifier := []byte(account.Verifier)
+	s.mu.Lock()
+	vs := s.verifierStore
+	s.mu.Unlock()
+	if vs != nil {
+		if override, found, err := vs.LookupVerifier(context.Background(), entry.actorID); err == nil && found {
+			verifier = []byte(override)
+		}
+	}
+	if bcrypt.CompareHashAndPassword(verifier, []byte(password)) != nil {
 		return false
 	}
 

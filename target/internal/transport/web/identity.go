@@ -56,6 +56,8 @@ type Server struct {
 	adminConfirm         adminConfirmTokens
 	namedViews           *namedViewEndpoints
 	csvExporter          CSVExporter
+	recovery             *identity.RecoveryService
+	preferences          *identity.PreferenceService
 }
 
 func New(sessions *identity.Service, authority, origin string) *Server {
@@ -143,6 +145,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if s.handleCSVExportRoute(w, r, path) {
+			return
+		}
+		if s.handleAccountRecoveryRoute(w, r, path) {
+			return
+		}
+		if s.handleAccountPreferencesRoute(w, r, path) {
 			return
 		}
 		if s.queueFilterRoutes != nil && s.queueFilterRoutes(w, r) {

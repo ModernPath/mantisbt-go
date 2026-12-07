@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Workspace · MantisBT</title>{{if .Refresh}}<meta http-equiv="refresh" content="{{.Refresh}};url={{.CurrentURL}}">{{end}}<style>#issue-queue tr[data-recently-changed] { font-weight: 700 }</style></head>
 <body><header><span id="current-account">{{.Account}}</span><form method="post" action="/workspace/sign-out"><button type="submit">Sign out</button></form></header>
 <main><h1>Workspace</h1>
-<nav aria-label="Project scope"><a href="{{.ProjectPickerURL}}">Choose project</a> <a href="/workspace">All Projects</a></nav>
+<nav aria-label="Project scope"><a href="{{.ProjectPickerURL}}">Choose project</a> <a href="/workspace">All Projects</a> <a href="/workspace/account/password">Account password</a> <a href="/workspace/account/preferences">Account preferences</a></nav>
 {{if .Project.ID}}<p id="current-project">{{.Project.Name}}</p>{{if .CanReport}}<a href="/workspace/issues/new?project={{.Project.ID}}">Report issue</a>{{end}}
 {{else}}<a href="/workspace/projects">Choose a project to report an issue</a>{{end}}
 {{if .Ordinary}}
