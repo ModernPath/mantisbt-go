@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -134,6 +136,53 @@ func buildMigrationArtifact(t *testing.T) string {
 	return binary
 }
 
+func invokeMigrationArtifact(t *testing.T, ctx context.Context, binary, mode, dsn, schema string) (migrationReport, error) {
+	t.Helper()
+	command := exec.CommandContext(ctx, binary, "migrate", mode)
+	command.Env = append(os.Environ(), "MANTIS_MIGRATION_DATABASE_URL="+dsn, "MANTIS_APPLICATION_SCHEMA="+schema)
+	var stderr bytes.Buffer
+	command.Stderr = &stderr
+	output, err := command.Output()
+	var report migrationReport
+	if len(output) != 0 {
+		if parseErr := json.Unmarshal(output, &report); parseErr != nil {
+			t.Fatalf("migrate %s emitted an invalid report: %v", mode, parseErr)
+		}
+	}
+	if err != nil {
+		return report, fmt.Errorf("migrate %s: %w: %s", mode, err, strings.TrimSpace(stderr.String()))
+	}
+	return report, nil
+}
+
+func assertMigrationExit(t *testing.T, err error, message string) {
+	t.Helper()
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 1 || !strings.Contains(err.Error(), message) {
+		t.Fatalf("want migration exit 1 with %q, got %v", message, err)
+	}
+}
+
+// Read the release files independently of the artifact's embedded loader.
+func expectedMigrationSteps(t *testing.T) []migrations.Step {
+	t.Helper()
+	const directory = "../../migrations"
+	files, err := filepath.Glob(filepath.Join(directory, "*.sql"))
+	if err != nil || len(files) < 2 {
+		t.Fatalf("could not enumerate packaged SQL: %v, %v", files, err)
+	}
+	steps := make([]migrations.Step, 0, len(files)-1)
+	for index, path := range files[1:] {
+		content, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		digest := sha256.Sum256(content)
+		steps = append(steps, migrations.Step{Version: index + 1, Name: filepath.Base(path), Checksum: hex.EncodeToString(digest[:])})
+	}
+	return steps
+}
+
 func TestPackagedMigrationFreshInstall(t *testing.T) {
 	migrationTestDSN(t)
 	// The fixture deadline measures database work, including the two CLI calls.
@@ -141,33 +190,19 @@ func TestPackagedMigrationFreshInstall(t *testing.T) {
 	f := newMigrationFixture(t)
 	invoke := func(mode string) migrationReport {
 		t.Helper()
-		command := exec.CommandContext(f.ctx, binary, "migrate", mode)
-		command.Env = append(os.Environ(), "MANTIS_MIGRATION_DATABASE_URL="+f.ownerDSN, "MANTIS_APPLICATION_SCHEMA="+f.schema)
-		output, err := command.CombinedOutput()
+		report, err := invokeMigrationArtifact(t, f.ctx, binary, mode, f.ownerDSN, f.schema)
 		if err != nil {
-			t.Fatalf("migrate %s command: %v; %s", mode, err, output)
-		}
-		var report migrationReport
-		if err := json.Unmarshal(output, &report); err != nil {
 			t.Fatal(err)
 		}
 		return report
 	}
 	plan := invoke("plan")
-	packaged, err := migrations.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if plan.Mode != "plan" || plan.InitialVersion != 0 || plan.Committed != 0 || plan.PackagedVersion != len(packaged.Steps) || len(plan.Pending) != len(packaged.Steps) || len(plan.Applied) != 0 || len(f.relations(t)) != 0 {
+	expected := expectedMigrationSteps(t)
+	if plan.Mode != "plan" || plan.InitialVersion != 0 || plan.Committed != 0 || plan.PackagedVersion != len(expected) || !reflect.DeepEqual(plan.Pending, expected) || len(plan.Applied) != 0 || len(f.relations(t)) != 0 {
 		t.Fatalf("unexpected fresh-schema plan: %+v", plan)
 	}
-	for index, step := range plan.Pending {
-		if expected := packaged.Steps[index]; step.Version != expected.Version || step.Name != expected.Name || step.Checksum != expected.Checksum || step.SQL != "" {
-			t.Fatalf("wrong planned version, name or digest: %+v", step)
-		}
-	}
 	applied := invoke("apply")
-	if applied.InitialVersion != 0 || applied.Committed != len(packaged.Steps) || len(applied.Applied) != len(packaged.Steps) {
+	if applied.InitialVersion != 0 || applied.Committed != len(expected) || !reflect.DeepEqual(applied.Applied, expected) {
 		t.Fatalf("unexpected fresh installation: %+v", applied)
 	}
 	verify := f.ownerConnection(t)
@@ -182,6 +217,8 @@ func TestPackagedMigrationFreshInstall(t *testing.T) {
 }
 
 func TestMigrationRoleAndSchemaPreflight(t *testing.T) {
+	migrationTestDSN(t)
+	binary := buildMigrationArtifact(t)
 	f := newMigrationFixture(t)
 	decoy := f.schema + "_decoy"
 	quotedDecoy := pgx.Identifier{decoy}.Sanitize()
@@ -207,18 +244,18 @@ func TestMigrationRoleAndSchemaPreflight(t *testing.T) {
 	unknownSocket := unreachable.Query()
 	unknownSocket.Set("host", t.TempDir())
 	unreachable.RawQuery = unknownSocket.Encode()
-	for _, sample := range []struct{ name, dsn, message string }{
-		{"unset configuration", "", "MANTIS_MIGRATION_DATABASE_URL"},
-		{"unreachable database", unreachable.String(), "unable to connect"},
-		{"implicit path", urlWith(""), "search_path"},
-		{"owned wrong schema", urlWith(decoy), "search_path"},
-		{"fallback path", urlWith("missing_schema," + decoy), "search_path"},
-		{"runtime role", f.runtimeDSN, "role must be"},
+	for _, sample := range []struct{ name, dsn, schema, message string }{
+		{"unset database URL", "", f.schema, "MANTIS_MIGRATION_DATABASE_URL"},
+		{"unset schema", f.ownerDSN, "", "MANTIS_APPLICATION_SCHEMA"},
+		{"unreachable database", unreachable.String(), f.schema, "unable to connect"},
+		{"implicit path", urlWith(""), f.schema, "search_path"},
+		{"owned wrong schema", urlWith(decoy), f.schema, "search_path"},
+		{"fallback path", urlWith("missing_schema," + decoy), f.schema, "search_path"},
+		{"runtime role", f.runtimeDSN, f.schema, "role must be"},
 	} {
 		t.Run(sample.name, func(t *testing.T) {
-			if _, err := f.migration(t, "apply", sample.dsn); err == nil || !strings.Contains(err.Error(), sample.message) {
-				t.Fatalf("expected %q refusal, got %v", sample.message, err)
-			}
+			_, err := invokeMigrationArtifact(t, f.ctx, binary, "apply", sample.dsn, sample.schema)
+			assertMigrationExit(t, err, sample.message)
 		})
 	}
 	if got := f.relations(t); len(got) != 0 {
@@ -231,25 +268,69 @@ func TestMigrationRoleAndSchemaPreflight(t *testing.T) {
 }
 
 func TestPackagedMigrationResumesFailedUpgrade(t *testing.T) {
+	migrationTestDSN(t)
+	binary := buildMigrationArtifact(t)
 	f := newMigrationFixture(t)
 	conn := f.ownerConnection(t)
-	packaged, err := migrations.Load()
+	previousSchema, err := os.ReadFile("testdata/previous_issue_reporting_v1.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := applyMigrationStep(f.ctx, conn, packaged.LedgerSQL, packaged.Steps[0]); err != nil {
-		t.Fatal(err)
+	if _, err := conn.Exec(f.ctx, string(previousSchema), pgx.QueryExecModeSimpleProtocol); err != nil {
+		t.Fatalf("restore the previous schema and ledger fixture: %v", err)
 	}
-	const reportID = "0c69e7fe-011c-4da9-be54-cd5d999ec157"
-	for _, stmt := range []string{
-		`INSERT INTO issues (id, project_id, category_id, reporter_id, summary, description, steps, additional_information, status, resolution, visibility) VALUES ($1, $1, $1, 'fixture', 'Original issue', '', '', '', 'new', 'open', 'public')`,
-		`INSERT INTO issue_history (issue_id, actor_id, event_type) VALUES ($1, 'fixture', 'created')`,
-		`INSERT INTO issue_submission_receipts (actor_id, project_id, submission_key, fingerprint, issue_id) VALUES ('fixture', $1, 'first', '\x00', $1)`,
-	} {
-		if _, err := conn.Exec(f.ctx, stmt, reportID); err != nil {
+	expected := expectedMigrationSteps(t)
+	assertLedger := func(steps []migrations.Step) {
+		t.Helper()
+		rows, err := conn.Query(f.ctx, "SELECT version, name, checksum FROM schema_migrations ORDER BY version")
+		if err != nil {
 			t.Fatal(err)
 		}
+		got, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (migrations.Step, error) {
+			var step migrations.Step
+			err := row.Scan(&step.Version, &step.Name, &step.Checksum)
+			return step, err
+		})
+		if err != nil || !reflect.DeepEqual(got, steps) {
+			t.Fatalf("wrong committed migration ledger: got %+v, want %+v (%v)", got, steps, err)
+		}
 	}
+	// Read every column from the previous schema and include all rows, so an
+	// update, deletion or duplicate is visible while added columns are allowed.
+	snapshot := func() string {
+		t.Helper()
+		const query = `
+			SELECT jsonb_build_array(
+				(SELECT jsonb_agg(to_jsonb(original_issue) ORDER BY id) FROM (
+					SELECT id, project_id, category_id, reporter_id, summary, description, steps,
+						additional_information, status, resolution, visibility, assignee_id, created_at
+					FROM issues) original_issue),
+				(SELECT jsonb_agg(to_jsonb(original_event) ORDER BY id) FROM (
+					SELECT id, issue_id, actor_id, event_type, created_at FROM issue_history) original_event),
+				(SELECT jsonb_agg(to_jsonb(original_receipt) ORDER BY actor_id, project_id, submission_key) FROM (
+					SELECT actor_id, project_id, submission_key, fingerprint, issue_id
+					FROM issue_submission_receipts) original_receipt)
+			)::text`
+		var data string
+		if err := conn.QueryRow(f.ctx, query).Scan(&data); err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	originalData := snapshot()
+	assertState := func(steps []migrations.Step) {
+		t.Helper()
+		assertLedger(steps)
+		if got := snapshot(); got != originalData {
+			t.Fatalf("the prior issue, event or receipt changed: got %s, want %s", got, originalData)
+		}
+	}
+	const previousVersion, failingVersion = 1, 5
+	priorToFailure := failingVersion - 1
+	if len(expected) < failingVersion {
+		t.Fatal("the current package does not reach the simulated failing migration")
+	}
+	assertLedger(expected[:previousVersion])
 	blocked, err := conn.Begin(f.ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -258,25 +339,30 @@ func TestPackagedMigrationResumesFailedUpgrade(t *testing.T) {
 	if _, err := blocked.Exec(f.ctx, `LOCK TABLE issues IN ACCESS SHARE MODE`); err != nil {
 		t.Fatal(err)
 	}
-	failed, err := f.migration(t, "apply", f.ownerDSN+"&lock_timeout=1000")
-	if err == nil || !strings.Contains(err.Error(), "migration 5") || failed.InitialVersion != 1 || failed.Committed != 4 || len(failed.Applied) != 3 || failed.Failure == "" {
-		t.Fatalf("expected step 5 to fail after four committed versions: report=%+v, error=%v", failed, err)
+	failed, err := invokeMigrationArtifact(t, f.ctx, binary, "apply", f.ownerDSN+"&lock_timeout=1000", f.schema)
+	assertMigrationExit(t, err, "migration 5")
+	if failed.Mode != "apply" || failed.InitialVersion != previousVersion || failed.PackagedVersion != len(expected) ||
+		failed.Committed != priorToFailure || !reflect.DeepEqual(failed.Pending, expected[previousVersion:]) ||
+		!reflect.DeepEqual(failed.Applied, expected[previousVersion:priorToFailure]) || !strings.Contains(failed.Failure, "migration 5") {
+		t.Fatalf("unexpected report from interrupted upgrade: %+v", failed)
 	}
 	if err := blocked.Rollback(f.ctx); err != nil {
 		t.Fatal(err)
 	}
-	remaining, err := f.migration(t, "apply", f.ownerDSN)
-	if err != nil || remaining.InitialVersion != 4 || remaining.Committed != len(packaged.Steps) || remaining.Applied[0].Version != 5 {
+	assertState(expected[:priorToFailure])
+	remaining, err := invokeMigrationArtifact(t, f.ctx, binary, "apply", f.ownerDSN, f.schema)
+	if err != nil || remaining.Mode != "apply" || remaining.InitialVersion != priorToFailure || remaining.PackagedVersion != len(expected) ||
+		remaining.Committed != len(expected) || !reflect.DeepEqual(remaining.Pending, expected[priorToFailure:]) ||
+		!reflect.DeepEqual(remaining.Applied, expected[priorToFailure:]) || remaining.Failure != "" {
 		t.Fatalf("upgrade did not resume at the failed step: report=%+v, error=%v", remaining, err)
 	}
-	immediate, err := f.migration(t, "apply", f.ownerDSN)
-	if err != nil || len(immediate.Pending) != 0 || len(immediate.Applied) != 0 {
-		t.Fatalf("repeat applied pending changes: report=%+v, error=%v", immediate, err)
+	assertState(expected)
+	immediate, err := invokeMigrationArtifact(t, f.ctx, binary, "apply", f.ownerDSN, f.schema)
+	if err != nil || immediate.Mode != "apply" || immediate.InitialVersion != len(expected) || immediate.PackagedVersion != len(expected) ||
+		immediate.Committed != len(expected) || len(immediate.Pending) != 0 || len(immediate.Applied) != 0 || immediate.Failure != "" {
+		t.Fatalf("repeat was not a no-op: report=%+v, error=%v", immediate, err)
 	}
-	var description, event, receipt string
-	if err := conn.QueryRow(f.ctx, `SELECT i.summary, h.event_type, r.submission_key FROM issues i JOIN issue_history h ON i.id=h.issue_id JOIN issue_submission_receipts r ON i.id=r.issue_id WHERE i.id=$1`, reportID).Scan(&description, &event, &receipt); err != nil || description != "Original issue" || event != "created" || receipt != "first" {
-		t.Fatalf("existing issue, activity or receipt changed: %q, %q, %q (%v)", description, event, receipt, err)
-	}
+	assertState(expected)
 }
 
 func TestMigrationFirstStepFailureLeavesEmptySchema(t *testing.T) {

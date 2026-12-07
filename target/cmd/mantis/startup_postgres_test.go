@@ -301,6 +301,16 @@ func TestApplicationChecksSchemaBeforeListening(t *testing.T) {
 				undo:   "GRANT SELECT ON " + issues + " TO " + login,
 			},
 			{
+				name: "public_only_store_select", message: "required application stores",
+				change: "REVOKE SELECT ON " + issues + " FROM " + login + "; GRANT SELECT ON " + issues + " TO PUBLIC",
+				undo:   "REVOKE SELECT ON " + issues + " FROM PUBLIC; GRANT SELECT ON " + issues + " TO " + login,
+			},
+			{
+				name: "public_only_ledger_select", message: "direct SELECT on the migration ledger",
+				change: "REVOKE SELECT ON " + ledger + " FROM " + login + "; GRANT SELECT ON " + ledger + " TO PUBLIC",
+				undo:   "REVOKE SELECT ON " + ledger + " FROM PUBLIC; GRANT SELECT ON " + ledger + " TO " + login,
+			},
+			{
 				name: "schema_create", message: "schema CREATE",
 				change: "GRANT CREATE ON SCHEMA " + schema + " TO " + login,
 				undo:   "REVOKE CREATE ON SCHEMA " + schema + " FROM " + login,

@@ -20,8 +20,8 @@ var requiredStores = []string{
 	"workspace_filter_policies", "workspace_working_filters", "workspace_named_filters",
 }
 
-// CheckRuntime verifies the schema, migration ledger and effective runtime
-// privileges using the caller's read-only, repeatable-read transaction.
+// CheckRuntime verifies the schema, migration ledger and runtime privileges
+// using the caller's read-only, repeatable-read transaction.
 func CheckRuntime(ctx context.Context, tx pgx.Tx, expected string) error {
 	if err := CheckSchema(ctx, tx, expected); err != nil {
 		return err
@@ -70,9 +70,10 @@ func checkRuntimeIdentity(ctx context.Context, tx pgx.Tx, expected string, table
 
 func checkRuntimeGrants(ctx context.Context, tx pgx.Tx, expected string, tables []string) error {
 	var readableStores int
-	var canWriteLedger, canCreateTrigger bool
+	var canReadLedger, canWriteLedger, canCreateTrigger bool
 	const statement = `SELECT
-		count(*) FILTER (WHERE relation.relname <> $3 AND pg_catalog.has_table_privilege(relation.oid, 'SELECT')),
+		count(*) FILTER (WHERE relation.relname <> $3 AND grants.direct_select),
+		COALESCE(bool_or(relation.relname = $3 AND grants.direct_select), false),
 		COALESCE(bool_or(relation.relname = $3 AND (
 			pg_catalog.has_table_privilege(relation.oid, 'INSERT, UPDATE, DELETE, TRUNCATE') OR
 			pg_catalog.has_any_column_privilege(relation.oid, 'INSERT, UPDATE')
@@ -80,8 +81,15 @@ func checkRuntimeGrants(ctx context.Context, tx pgx.Tx, expected string, tables 
 		COALESCE(bool_or(pg_catalog.has_table_privilege(relation.oid, 'TRIGGER')), false)
 	FROM pg_catalog.pg_class relation
 	JOIN pg_catalog.pg_namespace namespace ON namespace.oid = relation.relnamespace
+	JOIN pg_catalog.pg_roles login ON login.rolname = current_user
+	CROSS JOIN LATERAL (
+		SELECT EXISTS (
+			SELECT 1 FROM pg_catalog.aclexplode(relation.relacl) acl
+			WHERE acl.grantee = login.oid AND acl.privilege_type = 'SELECT'
+		) AS direct_select
+	) grants
 	WHERE namespace.nspname = $1 AND relation.relkind IN ('r', 'p') AND relation.relname = ANY($2::text[])`
-	if err := tx.QueryRow(ctx, statement, expected, tables, ledgerName).Scan(&readableStores, &canWriteLedger, &canCreateTrigger); err != nil {
+	if err := tx.QueryRow(ctx, statement, expected, tables, ledgerName).Scan(&readableStores, &canReadLedger, &canWriteLedger, &canCreateTrigger); err != nil {
 		return errors.New("unable to check the application runtime grants")
 	}
 	switch {
@@ -89,8 +97,10 @@ func checkRuntimeGrants(ctx context.Context, tx pgx.Tx, expected string, tables 
 		return errors.New("the application runtime role must not have migration ledger write privileges")
 	case canCreateTrigger:
 		return errors.New("the application runtime role must not have TRIGGER on packaged tables")
+	case !canReadLedger:
+		return errors.New("the application runtime role must have direct SELECT on the migration ledger")
 	case readableStores != len(requiredStores):
-		return errors.New("the application runtime role must have SELECT on all required application stores")
+		return errors.New("the application runtime role must have direct SELECT on all required application stores")
 	default:
 		return nil
 	}
