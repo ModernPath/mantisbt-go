@@ -75,9 +75,10 @@ def database_fixture(dsn):
             GRANT SELECT ON ALL TABLES IN SCHEMA {schema} TO {role};
             REVOKE SELECT ON issue_note_revisions FROM {role};
             REVOKE SELECT ON issue_attachment_source_aliases FROM {role};
-            REVOKE SELECT ON issue_changes, issue_change_fields, issue_field_revisions FROM {role};
-            GRANT UPDATE (summary,description,steps,additional_information,priority,assignee_id,status,legacy_status,write_revision) ON issues TO {role};
+            REVOKE SELECT ON issue_changes, issue_change_fields, issue_field_revisions, issue_lifecycle_events FROM {role};
+            GRANT UPDATE (summary,description,steps,additional_information,priority,assignee_id,status,legacy_status,resolution,legacy_resolution,write_revision) ON issues TO {role};
             GRANT EXECUTE ON FUNCTION append_issue_change(uuid,bigint,text,timestamptz,jsonb,jsonb) TO {role};
+            GRANT EXECUTE ON FUNCTION append_issue_lifecycle_event(uuid,bigint,text) TO {role};
             GRANT INSERT ON issues, issue_history, issue_submission_receipts TO {role};
             GRANT UPDATE (updated_at) ON issues TO {role};
             GRANT INSERT (issue_id, author_id, note, visibility, created_at) ON issue_notes TO {role};

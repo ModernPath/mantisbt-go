@@ -67,6 +67,10 @@ schema. Keep direct access to `issue_changes`, `issue_change_fields` and
 `issue_field_revisions` with the provisioning role. When granting `SELECT` to
 all application tables for a disposable fixture, explicitly revoke it for
 these protected tables.
+For status changes and reopen, grant column-level `UPDATE` on `resolution`
+and `legacy_resolution` and `EXECUTE` on
+`append_issue_lifecycle_event(uuid,bigint,text)`. Keep direct access to the
+private `issue_lifecycle_events` table with the provisioning role.
 
 Set `MANTIS_PILOT_DATABASE_URL` to the runtime connection and launch the same
 binary with the HTTPS arguments shown above. The application checks the
