@@ -12,13 +12,15 @@ import (
 )
 
 type IssueReader struct {
-	pool     *pgxpool.Pool
-	projects projects.IssueReadPolicies
-	profiles issues.ProfileReader
+	pool            *pgxpool.Pool
+	projects        projects.IssueReadPolicies
+	profiles        issues.ProfileReader
+	lifecycleFields projects.LifecycleFieldRules
 }
 
 func NewIssueReader(pool *pgxpool.Pool, policies projects.IssueReadPolicies, profiles issues.ProfileReader) *IssueReader {
-	return &IssueReader{pool: pool, projects: policies, profiles: profiles}
+	fields, _ := policies.(projects.LifecycleFieldRules)
+	return &IssueReader{pool: pool, projects: policies, profiles: profiles, lifecycleFields: fields}
 }
 
 type readAccessRow struct {
