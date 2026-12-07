@@ -3,6 +3,7 @@ package issues
 import (
 	"context"
 	"errors"
+	"time"
 )
 
 var (
@@ -23,9 +24,10 @@ type IssueProject struct {
 }
 
 type HistoryEvent struct {
-	Type   string `json:"type"`
-	Actor  string `json:"actor"`
-	NoteID string `json:"-"`
+	Type       string     `json:"type"`
+	Actor      string     `json:"actor"`
+	NoteID     string     `json:"-"`
+	OccurredAt *time.Time `json:"occurred_at,omitempty"`
 }
 
 type AttachmentSummary struct {

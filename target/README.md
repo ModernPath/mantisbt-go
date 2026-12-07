@@ -88,6 +88,11 @@ The visibility action also needs column-level UPDATE on `issue_notes(visibility,
 Its default threshold is Updater (40), and changing another author's note also
 requires the project's edit threshold for other authors.
 
+Note removal also needs UPDATE on `issue_notes(retired_at)` and DELETE on
+`issue_attachments`. The workspace command removes only the attachments
+owned by the retired note in the same issue. Keep source identity columns
+and protected revisions under the separate provisioning role.
+
 Give the runtime login direct SELECT on `issue_attachments` for issue
 detail and downloads. The Inspector and the download route both check
 current issue and note access. The download serves the stored bytes as a

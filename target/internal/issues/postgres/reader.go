@@ -146,25 +146,34 @@ func (r *IssueReader) ReadDetails(ctx context.Context, tx pgx.Tx, actor, project
 	if err != nil {
 		return issues.Details{}, err
 	}
-	detail.History, err = r.history(ctx, tx, issueID, detail.Notes)
+	detail.History, err = r.history(ctx, tx, cte, args, detail.Notes)
 	if err != nil {
 		return issues.Details{}, err
 	}
 	return detail, nil
 }
 
-func (r *IssueReader) history(ctx context.Context, tx pgx.Tx, issueID string, notes []issues.Note) ([]issues.HistoryEvent, error) {
+func (r *IssueReader) history(ctx context.Context, tx pgx.Tx, cte string, args []any, notes []issues.Note) ([]issues.HistoryEvent, error) {
 	visibleNoteIDs := make([]string, 0, len(notes))
 	for _, note := range notes {
 		visibleNoteIDs = append(visibleNoteIDs, note.ID)
 	}
-	rows, err := tx.Query(ctx, `SELECT actor_id, event_type, note_id FROM (
+	rows, err := tx.Query(ctx, cte+`SELECT actor_id, event_type, note_id,
+		CASE WHEN event_type='note_deleted' THEN created_at END FROM (
 		SELECT actor_id, event_type, '' AS note_id, created_at, id FROM issue_history
-		WHERE issue_id=$1::uuid
+		WHERE issue_id=$4::uuid AND event_type <> 'note_deleted'
 		UNION ALL
 		SELECT actor_id, event_type, note_id::text, created_at, id FROM issue_note_activity
-		WHERE issue_id=$1::uuid AND note_id=ANY($2::uuid[])
-	) visible_history ORDER BY created_at, note_id, id`, issueID, visibleNoteIDs)
+		WHERE issue_id=$4::uuid AND note_id=ANY($5::uuid[]) AND event_type <> 'note_deleted'
+		UNION ALL
+		SELECT activity.actor_id, activity.event_type, '', activity.created_at, activity.id
+		FROM authorized_issues i
+		JOIN issue_note_activity activity ON activity.issue_id=i.id
+		JOIN issue_notes note ON note.issue_id=i.id AND note.id=activity.note_id
+		LEFT JOIN workspace_filter_policies note_policy ON note_policy.scope=i.project_id::text
+		WHERE i.id=$4::uuid AND activity.event_type='note_deleted' AND note.retired_at IS NOT NULL
+			AND (activity.actor_id=$1 OR note.author_id=$1 OR i.read_role >= `+privateNoteReadThreshold+`)
+	) visible_history ORDER BY created_at, note_id, id`, append(args, visibleNoteIDs)...)
 	if err != nil {
 		return nil, err
 	}
@@ -173,7 +182,7 @@ func (r *IssueReader) history(ctx context.Context, tx pgx.Tx, issueID string, no
 	for rows.Next() {
 		var event issues.HistoryEvent
 		var actorID string
-		if err := rows.Scan(&actorID, &event.Type, &event.NoteID); err != nil {
+		if err := rows.Scan(&actorID, &event.Type, &event.NoteID, &event.OccurredAt); err != nil {
 			return nil, err
 		}
 		actor, ok := r.profiles.Username(actorID)

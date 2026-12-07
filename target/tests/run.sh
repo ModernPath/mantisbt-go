@@ -57,6 +57,8 @@ python3 tests/browser/note_replay.py
 python3 tests/browser/note_replay.py --break-expectation acting-editor
 python3 tests/browser/note_replay.py --case visibility
 python3 tests/browser/note_replay.py --case visibility --break-expectation private-peer-access
+python3 tests/browser/note_replay.py --case delete
+python3 tests/browser/note_replay.py --case delete --break-expectation deleted-note-exists
 python3 tests/parity/attachment_download.py
 python3 tests/parity/attachment_download.py --break-expectation private-note-visibility
 python3 tests/browser/attachment_journey.py inspector-download

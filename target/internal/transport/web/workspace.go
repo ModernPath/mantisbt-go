@@ -102,6 +102,7 @@ func (s *Server) workspace(w http.ResponseWriter, r *http.Request) {
 	view := workspaceViewFrom(queue, req, name, s.reports != nil, len(rawFields["issue"]) > 0)
 	view.NoteEditing = s.noteEdit != nil
 	view.NoteVisibility = s.noteVisibility != nil
+	view.NoteDeletion = s.noteDelete != nil
 	if view.Details != nil && view.Details.CanCreateNote && s.noteCreate != nil {
 		var err error
 		view.NoteForm, err = s.noteCreate.form(actorID, token, view.Details.ID)

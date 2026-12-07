@@ -84,6 +84,9 @@ func main() {
 		if err := handler.AttachNoteVisibility(issueReader); err != nil {
 			log.Fatal("could not initialize issue note visibility")
 		}
+		if err := handler.AttachNoteDeletion(issueReader); err != nil {
+			log.Fatal("could not initialize issue note removal")
+		}
 		pageSize := 20
 		if setting := os.Getenv("MANTIS_PILOT_COMPAT_PAGE_SIZE"); setting != "" {
 			pageSize, err = strconv.Atoi(setting)

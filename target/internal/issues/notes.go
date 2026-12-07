@@ -40,6 +40,7 @@ type Note struct {
 	CreatedAt                    *time.Time
 	CanEdit                      bool `json:"-"`
 	CanChangeVisibility          bool `json:"-"`
+	CanDelete                    bool `json:"-"`
 }
 
 type NoteEditState struct {
