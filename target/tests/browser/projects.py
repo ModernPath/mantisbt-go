@@ -81,9 +81,15 @@ def database_fixture(dsn):
             GRANT EXECUTE ON FUNCTION issue_relationship_pair_quarantined(uuid,uuid) TO {role};
             GRANT EXECUTE ON FUNCTION issue_dependency_has_unknown_relationship(uuid) TO {role};
             REVOKE SELECT ON issue_changes, issue_change_fields, issue_field_revisions, issue_lifecycle_events FROM {role};
+            REVOKE SELECT ON issue_move_events, issue_duplicate_events FROM {role};
             GRANT UPDATE (summary,description,steps,additional_information,priority,assignee_id,status,legacy_status,resolution,legacy_resolution,write_revision) ON issues TO {role};
+            GRANT UPDATE (project_id,category_id,version,fixed_in_version,target_version) ON issues TO {role};
+            GRANT INSERT (issue_id,actor_id) ON issue_monitors TO {role};
+            GRANT INSERT (issue_id,legacy_field_id,value,choices,epoch_date), DELETE ON issue_custom_filter_values TO {role};
             GRANT EXECUTE ON FUNCTION append_issue_change(uuid,bigint,text,timestamptz,jsonb,jsonb) TO {role};
             GRANT EXECUTE ON FUNCTION append_issue_lifecycle_event(uuid,bigint,text) TO {role};
+            GRANT EXECUTE ON FUNCTION append_issue_move_event(uuid,bigint,uuid,uuid) TO {role};
+            GRANT EXECUTE ON FUNCTION append_issue_duplicate_event(uuid,uuid,uuid,bigint) TO {role};
             GRANT INSERT ON issues, issue_history, issue_submission_receipts TO {role};
             GRANT UPDATE (updated_at) ON issues TO {role};
             GRANT INSERT (issue_id, author_id, note, visibility, created_at) ON issue_notes TO {role};

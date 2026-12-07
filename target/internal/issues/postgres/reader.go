@@ -162,6 +162,9 @@ func (r *IssueReader) ReadDetails(ctx context.Context, tx pgx.Tx, actor, project
 		return issues.Details{}, err
 	}
 	detail.Lifecycle = issueLifecycleControls(policy, actor, state)
+	if r.lifecycleFields != nil && canResolveDuplicate(policy, actor, state) {
+		detail.DuplicateRevision = state.revision
+	}
 	detail.CanManageRelationships = detail.Edit != nil && detail.Edit.CanEdit
 	detail.Relationships, err = readIssueRelationships(ctx, tx, cte, args)
 	if err != nil {
@@ -190,7 +193,8 @@ func (r *IssueReader) history(ctx context.Context, tx pgx.Tx, cte string, args [
 	rows, err := tx.Query(ctx, cte+`SELECT actor_id, event_type, note_id,
 		occurred_at FROM (
 		SELECT actor_id, event_type, '' AS note_id, created_at, id,
-			CASE WHEN event_type IN ('issue_edited','issue_status_changed','issue_resolved','issue_closed','issue_reopened') THEN created_at END AS occurred_at
+			CASE WHEN event_type IN ('issue_edited','issue_status_changed','issue_resolved','issue_closed',
+				'issue_reopened','issue_duplicate_resolved','issue_moved') THEN created_at END AS occurred_at
 		FROM issue_history
 		WHERE issue_id=$4::uuid AND event_type <> 'note_deleted'
 		UNION ALL

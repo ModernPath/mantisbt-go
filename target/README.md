@@ -84,6 +84,16 @@ Grant `INSERT` on `issue_relationship_activity` and `EXECUTE` on
 `issue_relationship_import_rows` and `issue_relationship_quarantine` with
 provisioning. Revoke broad fixture `SELECT` on both private tables.
 
+For duplicate resolution, grant runtime `INSERT (issue_id,actor_id)` on
+`issue_monitors` and `EXECUTE` on
+`append_issue_duplicate_event(uuid,uuid,uuid,bigint)`.
+For issue moves, grant the runtime role column-level `UPDATE` on
+`project_id`, `category_id`, `version`, `fixed_in_version`, and
+`target_version` on `issues`, `INSERT` and `DELETE` on
+`issue_custom_filter_values`, and `EXECUTE` on
+`append_issue_move_event(uuid,bigint,uuid,uuid)`. Keep both private event
+tables with the provisioning role.
+
 Set `MANTIS_PILOT_DATABASE_URL` to the runtime connection and launch the same
 binary with the HTTPS arguments shown above. The application checks the
 schema, packaged ledger and runtime privileges before binding HTTPS. Open

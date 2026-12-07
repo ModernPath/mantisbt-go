@@ -95,22 +95,12 @@ func (r *IssueReader) changeIssueLifecycle(ctx context.Context, actor string, dr
 		checks.Handler = issues.LifecycleAllowed
 		decision, err = issues.DecideIssueTransition(workflow, current, draft.Request, checks)
 	}
-	if needsFields && r.lifecycleFields != nil && errors.Is(err, issues.ErrLifecycleFields) {
+	if needsFields && errors.Is(err, issues.ErrLifecycleFields) {
 		// Reaching the fields check means classification, action authorization,
 		// resolution, and the explicit-handler guard have already passed.
-		if state.revision != draft.Revision {
-			return result, issues.ErrIssueLifecycleStale
-		}
-		fields, fieldErr := r.lifecycleFields.CheckLifecycleFields(ctx, tx, actor, state.projectID, state.issueID, fieldAction)
+		dependencies, fieldErr := r.checkGuardedLifecycleFields(ctx, tx, actor, state, children, policies, fieldAction, draft.Revision)
 		if fieldErr != nil {
 			return result, fieldErr
-		}
-		if fields != projects.LifecycleFieldsAllowed {
-			return result, issues.ErrLifecycleFields
-		}
-		dependencies, dependencyErr := checkLifecycleDependencies(ctx, tx, policies, state.issueID, children)
-		if dependencyErr != nil {
-			return result, dependencyErr
 		}
 		checks.RequiredFields, checks.Dependencies = issues.LifecycleAllowed, dependencies
 		decision, err = issues.DecideIssueTransition(workflow, current, draft.Request, checks)
@@ -172,6 +162,27 @@ func (r *IssueReader) changeIssueLifecycle(ctx context.Context, actor string, dr
 		return issues.IssueLifecycleWriteResult{}, err
 	}
 	return result, nil
+}
+
+// checkGuardedLifecycleFields is called once action, policy and any handler
+// have been admitted, under the owning issue and outgoing dependency guards.
+func (r *IssueReader) checkGuardedLifecycleFields(ctx context.Context, tx pgx.Tx, actor string, state issueWriteState,
+	children []lifecycleChild, policies projects.IssueWritePolicies, action projects.LifecycleFieldAction, revision int64,
+) (issues.LifecycleDecision, error) {
+	if r.lifecycleFields == nil {
+		return issues.LifecycleUnverified, issues.ErrLifecycleFields
+	}
+	if state.revision != revision {
+		return issues.LifecycleUnverified, issues.ErrIssueLifecycleStale
+	}
+	fields, err := r.lifecycleFields.CheckLifecycleFields(ctx, tx, actor, state.projectID, state.issueID, action)
+	if err != nil {
+		return issues.LifecycleUnverified, err
+	}
+	if fields != projects.LifecycleFieldsAllowed {
+		return issues.LifecycleUnverified, issues.ErrLifecycleFields
+	}
+	return checkLifecycleDependencies(ctx, tx, policies, state.issueID, children)
 }
 
 func lifecycleFieldAction(action issues.LifecycleAction) (projects.LifecycleFieldAction, bool) {

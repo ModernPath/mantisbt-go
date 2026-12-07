@@ -83,6 +83,12 @@ func main() {
 		if err := handler.AttachIssueRelationships(issueReader); err != nil {
 			log.Fatal("could not initialize issue relationships")
 		}
+		if err := handler.AttachIssueDuplicate(issueReader); err != nil {
+			log.Fatal("could not initialize issue duplicate resolution")
+		}
+		if err := handler.AttachIssueMove(issueReader); err != nil {
+			log.Fatal("could not initialize issue moves")
+		}
 		handler.AttachAttachmentReader(issueReader)
 		if err := handler.AttachAttachmentUpload(issueReader); err != nil {
 			log.Fatal("could not initialize issue attachment upload")

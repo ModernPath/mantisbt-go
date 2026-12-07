@@ -22,7 +22,7 @@ import (
 //go:embed workspace.html
 var workspaceHTML string
 
-var workspaceTemplate = template.Must(template.New("workspace").Parse(workspaceHTML + protectedHistory + issueEditScript + issueLifecycleScript + issueRelationshipScript + `{{template "attachment-picker-script" .}}</body></html>` + noteComposer + attachmentPickerTemplate))
+var workspaceTemplate = template.Must(template.New("workspace").Parse(workspaceHTML + protectedHistory + issueEditScript + issueLifecycleScript + issueRelationshipScript + issueDuplicateScript + `{{template "attachment-picker-script" .}}</body></html>` + noteComposer + attachmentPickerTemplate))
 
 type WorkspaceFilterParser interface {
 	Parse(context.Context, map[string][]string, *reporting.Request) error
@@ -162,12 +162,21 @@ func (s *Server) workspace(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	relationships := s.relationshipInspector(actorID, token, view.Details)
+	var duplicate *issueDuplicateView
+	if s.issueDuplicate != nil && view.Details != nil && view.Details.DuplicateRevision > 0 {
+		duplicate = &issueDuplicateView{
+			Revision: view.Details.DuplicateRevision,
+			Proof:    s.issueDuplicate.proof(actorID, token, view.Details.ID, view.Details.DuplicateRevision),
+			Path:     issueDuplicatePath(view.Details.ID),
+		}
+	}
 	page := struct {
 		workspaceView
 		IssueEdit      *issueEditView
 		IssueLifecycle *issueLifecycleView
 		Relationships  *relationshipInspectorView
-	}{view, controls, lifecycle, relationships}
+		Duplicate      *issueDuplicateView
+	}{view, controls, lifecycle, relationships, duplicate}
 	var body bytes.Buffer
 	if navErr != nil || workspaceTemplate.Execute(&body, page) != nil {
 		queueFailure(w, errors.New("workspace presentation unavailable"))

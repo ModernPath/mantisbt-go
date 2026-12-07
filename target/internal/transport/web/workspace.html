@@ -133,6 +133,15 @@
 <noscript><p>Enable JavaScript to change the issue status.</p></noscript>
 </form>
 {{end}}
+{{with .Duplicate}}
+<form id="issue-duplicate-form" method="post" action="{{.Path}}" data-revision="{{.Revision}}" data-proof="{{.Proof}}">
+<label for="issue-duplicate-original">Original issue ID</label>
+<input id="issue-duplicate-original" name="original_id" required maxlength="36" aria-describedby="issue-duplicate-error">
+<button type="submit" disabled>Resolve as duplicate</button>
+<p id="issue-duplicate-error" role="alert"></p>
+<a href="#issue-inspector" data-reload-duplicate hidden>Reload issue</a>
+</form>
+{{end}}
 {{with .Relationships}}
 <section aria-labelledby="relationships-heading" data-issue-relationships>
   <h3 id="relationships-heading">Relationships</h3>

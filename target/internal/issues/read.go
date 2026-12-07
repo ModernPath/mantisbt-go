@@ -57,6 +57,7 @@ type Details struct {
 	CanCreatePrivateNote   bool                    `json:"-"`
 	Edit                   *IssueEditControls      `json:"-"`
 	Lifecycle              *IssueLifecycleControls `json:"-"`
+	DuplicateRevision      int64                   `json:"-"`
 	Relationships          []Relationship          `json:"-"`
 	CanManageRelationships bool                    `json:"-"`
 }
