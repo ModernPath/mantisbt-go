@@ -91,6 +91,10 @@ func (r *QueueReader) ReadSummary(ctx context.Context, req reporting.Request) ([
 	if err != nil {
 		return nil, err
 	}
+	cte, args, err = r.projectQueueStatuses(ctx, tx, cte, args)
+	if err != nil {
+		return nil, err
+	}
 	filter, err := r.readFilter(ctx, tx, req, len(args)+1)
 	if err != nil {
 		return nil, err

@@ -36,7 +36,7 @@ func ordinaryPredicate(filter reporting.OrdinaryFilter, next int) (string, []any
 	b := filterPredicate{next: next}
 	var conditions []string
 	if filter.Status != "" {
-		conditions = append(conditions, "i.status="+b.bind(filter.Status))
+		conditions = append(conditions, "i.queue_status_bucket="+b.bind(filter.Status))
 	}
 	if id.IsCanonical(filter.Query) {
 		conditions = append(conditions, "i.id="+b.bind(filter.Query)+"::uuid")
@@ -56,13 +56,9 @@ func ordinaryPredicate(filter reporting.OrdinaryFilter, next int) (string, []any
 }
 
 const (
-	legacyStatus = `COALESCE(i.legacy_status, CASE i.status WHEN 'new' THEN 10
-		WHEN 'in-progress' THEN 50 WHEN 'resolved' THEN 80 WHEN 'closed' THEN 90 END)`
-	legacyResolution = `COALESCE(i.legacy_resolution, CASE i.resolution WHEN 'open' THEN 10
-		WHEN 'fixed' THEN 20 WHEN 'reopened' THEN 30 WHEN 'unable-to-reproduce' THEN 40
-		WHEN 'not-fixable' THEN 50 WHEN 'duplicate' THEN 60 WHEN 'no-change-required' THEN 70
-		WHEN 'suspended' THEN 80 WHEN 'wont-fix' THEN 90 END)`
-	owningPolicy = ` LEFT JOIN workspace_filter_policies note_policy ON note_policy.scope=i.project_id::text`
+	legacyStatus     = "i.queue_status_code"
+	legacyResolution = "i.queue_resolution_code"
+	owningPolicy     = ` LEFT JOIN workspace_filter_policies note_policy ON note_policy.scope=i.project_id::text`
 )
 
 type PredicateExtension func(reporting.PluginValue, func(any) string) string
