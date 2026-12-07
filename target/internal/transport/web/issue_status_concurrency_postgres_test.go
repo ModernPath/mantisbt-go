@@ -50,8 +50,8 @@ func statusRaceWaiter(t *testing.T, ctx context.Context, observer pgx.Tx, schema
 	}
 }
 
-// TestCase 505a759b-b249-4891-8581-299ca5c22eac, Epic 943 S3. Both real
-// commands begin with revision 1. PostgreSQL observes their lock ordering.
+// Both real commands begin with revision 1. PostgreSQL observes their lock ordering.
+// TestCase 505a759b-b249-4891-8581-299ca5c22eac.
 func TestIssueStatusPostgresSharesRevisionWithAssignment(t *testing.T) {
 	for _, first := range []string{"assigned", "feedback"} {
 		t.Run(first+"-first", func(t *testing.T) {
@@ -136,6 +136,7 @@ func (statusProjectionFieldFixture) CheckLifecycleFields(context.Context, projec
 
 // Actual lifecycle writes advance one native and one imported issue through
 // the Inspector's exact identity, saved numeric selectors and shared buckets.
+// TestCase 505a759b-b249-4891-8581-299ca5c22eac.
 func TestIssueStatusPostgresTransitionsKeepAllProjectionsAligned(t *testing.T) {
 	db := openFilterDB(t)
 	grantStatusConcurrencyWrites(t, db.queueDB)
@@ -286,4 +287,9 @@ func TestIssueStatusPostgresTransitionsKeepAllProjectionsAligned(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestCase 505a759b-b249-4891-8581-299ca5c22eac.
+func TestIssueStatusPostgresInspectorUsesOneSnapshot(t *testing.T) {
+	verifyIssueInspectorEditSnapshot(t)
 }
