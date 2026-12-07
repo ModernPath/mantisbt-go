@@ -99,10 +99,12 @@ func (r *IssueReader) ReadIssue(ctx context.Context, actor, issueID string) (iss
 
 // ReadDetails supports the workspace inspector in the same snapshot as its queue.
 func (r *IssueReader) ReadDetails(ctx context.Context, tx pgx.Tx, actor, projectID, issueID string) (issues.Details, error) {
-	if !issues.ValidID(issueID) {
+	if !issues.ValidID(issueID) || (projectID != "" && !issues.ValidID(projectID)) {
 		return issues.Details{}, issues.ErrIssueUnavailable
 	}
-	cte, args, err := r.AuthorizedIssues(ctx, tx, actor, projectID, issues.ReadDetail)
+	// The selected issue must still belong to the requested project, while
+	// a relationship sibling can belong to another readable project.
+	cte, args, err := r.AuthorizedIssues(ctx, tx, actor, "", issues.ReadDetail)
 	if err != nil {
 		return issues.Details{}, err
 	}
@@ -116,7 +118,8 @@ func (r *IssueReader) ReadDetails(ctx context.Context, tx pgx.Tx, actor, project
 			i.description, i.steps, i.additional_information, i.status, i.resolution, i.visibility,
 			i.read_role, i.write_revision, i.priority, i.assignee_id, i.legacy_status, i.legacy_resolution, `+selectNoteWritePolicy+`
 		FROM authorized_issues i LEFT JOIN issue_note_policies policy ON policy.project_id=i.project_id
-		WHERE i.id=$4::uuid`, args...).Scan(&detail.ID, &detail.Project.ID, &detail.Project.Name, &categoryID,
+		WHERE i.id=$4::uuid AND (NULLIF($5, '')::uuid IS NULL OR i.project_id=NULLIF($5, '')::uuid)`,
+		append(args, projectID)...).Scan(&detail.ID, &detail.Project.ID, &detail.Project.Name, &categoryID,
 		&reporterID, &detail.Summary, &detail.Description, &detail.StepsToReproduce, &detail.AdditionalInformation,
 		&detail.Status, &detail.Resolution, &detail.Visibility, &noteScope.role,
 		&state.revision, &state.priority, &state.assignee, &state.numericStatus, &state.numericResolution,
@@ -157,6 +160,11 @@ func (r *IssueReader) ReadDetails(ctx context.Context, tx pgx.Tx, actor, project
 		return issues.Details{}, err
 	}
 	detail.Lifecycle = issueLifecycleControls(policy, actor, state)
+	detail.CanManageRelationships = detail.Edit != nil && detail.Edit.CanEdit
+	detail.Relationships, err = readIssueRelationships(ctx, tx, cte, args)
+	if err != nil {
+		return issues.Details{}, err
+	}
 	detail.Notes, err = r.readVisibleNotes(ctx, tx, cte, args, actor)
 	if err != nil {
 		return issues.Details{}, err
@@ -197,6 +205,12 @@ func (r *IssueReader) history(ctx context.Context, tx pgx.Tx, cte string, args [
 		UNION ALL
 		SELECT actor_id, event_type, COALESCE(note_id::text,''), created_at, id, created_at FROM issue_attachment_activity
 		WHERE issue_id=$4::uuid AND (note_id IS NULL OR note_id=ANY($5::uuid[]))
+		UNION ALL
+		SELECT activity.actor_id, activity.event_type, '', activity.created_at, activity.id, activity.created_at
+		FROM issue_relationship_activity activity
+		JOIN authorized_issues owner ON owner.id=activity.issue_id
+		JOIN authorized_issues sibling ON sibling.id=activity.sibling_id
+		WHERE activity.issue_id=$4::uuid
 	) visible_history ORDER BY created_at, note_id, id`, append(args, visibleNoteIDs)...)
 	if err != nil {
 		return nil, err

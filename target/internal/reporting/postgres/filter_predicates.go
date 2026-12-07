@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"mantisbtmodern.local/pilot/internal/id"
+	"mantisbtmodern.local/pilot/internal/issues"
 	"mantisbtmodern.local/pilot/internal/reporting"
 )
 
@@ -172,7 +173,7 @@ func (b *compatibilityPredicate) relationship(kind, alias int64) string {
 	if kind == -1 && alias == 0 {
 		return ""
 	}
-	related := `SELECT 1 FROM issue_relationships edge JOIN authorized_issues endpoint ON endpoint.id=
+	related := `SELECT 1 FROM issue_relationship_projection edge JOIN authorized_issues endpoint ON endpoint.id=
 		CASE WHEN edge.source_issue_id=i.id THEN edge.target_issue_id ELSE edge.source_issue_id END
 		WHERE (edge.source_issue_id=i.id OR edge.target_issue_id=i.id)`
 	if alias > 0 {
@@ -189,17 +190,7 @@ func (b *compatibilityPredicate) relationship(kind, alias int64) string {
 
 func (b *compatibilityPredicate) relationshipExists(query string, kind int64, negate bool) string {
 	if kind >= 0 {
-		complement := kind
-		switch kind {
-		case 0:
-			complement = 4
-		case 4:
-			complement = 0
-		case 2:
-			complement = 3
-		case 3:
-			complement = 2
-		}
+		complement := int64(issues.ComplementRelationship(int(kind)))
 		query += " AND ((edge.source_issue_id=i.id AND edge.relationship_type=" + b.bind(kind) +
 			") OR (edge.target_issue_id=i.id AND edge.relationship_type=" + b.bind(complement) + "))"
 	}
