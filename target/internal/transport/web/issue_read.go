@@ -28,12 +28,21 @@ func issueDetailSegment(rawTarget string) (string, bool) {
 
 // SR-327-0: match the raw request target and authenticate before validating an identifier.
 func (s *Server) issueDetail(w http.ResponseWriter, r *http.Request, rawID string) {
-	actor, ok := s.sessions.Actor(requestSession(r))
+	session := requestSession(r)
+	actor, ok := s.sessions.Actor(session)
 	if !ok {
 		writeIssueError(w, http.StatusUnauthorized, "session_required")
 		return
 	}
+	if r.Method == http.MethodPatch {
+		s.patchIssue(w, r, rawID, actor, session)
+		return
+	}
 	if r.Method != http.MethodGet {
+		if s.issueEdit != nil {
+			methodNotAllowed(w, "GET, PATCH")
+			return
+		}
 		methodNotAllowed(w, "GET")
 		return
 	}

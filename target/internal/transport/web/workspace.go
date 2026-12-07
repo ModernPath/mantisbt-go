@@ -22,7 +22,7 @@ import (
 //go:embed workspace.html
 var workspaceHTML string
 
-var workspaceTemplate = template.Must(template.New("workspace").Parse(workspaceHTML + protectedHistory + `{{template "attachment-picker-script" .}}</body></html>` + noteComposer + attachmentPickerTemplate))
+var workspaceTemplate = template.Must(template.New("workspace").Parse(workspaceHTML + protectedHistory + issueEditScript + `{{template "attachment-picker-script" .}}</body></html>` + noteComposer + attachmentPickerTemplate))
 
 type WorkspaceFilterParser interface {
 	Parse(context.Context, map[string][]string, *reporting.Request) error
@@ -147,8 +147,19 @@ func (s *Server) workspace(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, signInPath, http.StatusSeeOther)
 		return
 	}
+	var controls *issueEditView
+	if s.issueEdit != nil && view.Details != nil && view.Details.Edit != nil && (view.Details.Edit.CanEdit || view.Details.Edit.CanAssign) {
+		controls = &issueEditView{
+			IssueEditControls: view.Details.Edit,
+			Token:             s.issueEdit.sign(actorID, token, view.Details.ID, view.Details.Edit.Revision),
+		}
+	}
+	page := struct {
+		workspaceView
+		IssueEdit *issueEditView
+	}{view, controls}
 	var body bytes.Buffer
-	if navErr != nil || workspaceTemplate.Execute(&body, view) != nil {
+	if navErr != nil || workspaceTemplate.Execute(&body, page) != nil {
 		queueFailure(w, errors.New("workspace presentation unavailable"))
 		return
 	}

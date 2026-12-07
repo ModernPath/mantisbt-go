@@ -72,10 +72,54 @@
 <dt>Category</dt><dd data-issue-category="{{.Details.Category}}">{{.Details.Category}}</dd><dt>Reporter</dt><dd data-issue-reporter="{{.Details.Reporter}}">{{.Details.Reporter}}</dd>
 <dt>Status</dt><dd data-issue-status="{{.Details.Status}}">{{.Details.Status}}</dd><dt>Resolution</dt><dd data-issue-resolution="{{.Details.Resolution}}">{{.Details.Resolution}}</dd>
 <dt>Visibility</dt><dd data-issue-visibility="{{.Details.Visibility}}">{{.Details.Visibility}}</dd>
+{{with .Details.Edit}}
+<dt>Priority</dt><dd data-issue-priority="{{.Priority}}">{{.Priority}}</dd>
+<dt>Assigned to</dt><dd data-issue-assignee="{{.Assignee}}">{{if .AssigneeName}}{{.AssigneeName}}{{else}}Unassigned{{end}}</dd>
+{{end}}
 </dl>
 <h3>Description</h3><div style="white-space:pre-wrap">{{.Details.Description}}</div>
 <h3>Steps to reproduce</h3><div style="white-space:pre-wrap">{{.Details.StepsToReproduce}}</div>
 <h3>Additional information</h3><div style="white-space:pre-wrap">{{.Details.AdditionalInformation}}</div>
+{{with .IssueEdit}}
+<noscript><p>Enable JavaScript to edit or assign the issue.</p></noscript>
+{{if .CanEdit}}
+<h3>Edit issue</h3>
+<form id="issue-edit-form" method="post" action="/workspace/api/issues/{{$.Details.ID}}" data-issue-write data-token="{{.Token}}" data-revision="{{.Revision}}">
+<label for="issue-edit-summary">Summary</label><textarea id="issue-edit-summary" name="summary" rows="1" required maxlength="1024" aria-describedby="issue-edit-error" data-issue-field>
+{{$.Details.Summary}}</textarea>
+<label for="issue-edit-description">Description</label><textarea id="issue-edit-description" name="description" rows="5" maxlength="16384" aria-describedby="issue-edit-error" data-issue-field>
+{{$.Details.Description}}</textarea>
+<label for="issue-edit-steps">Steps to reproduce</label><textarea id="issue-edit-steps" name="steps_to_reproduce" rows="4" maxlength="16384" aria-describedby="issue-edit-error" data-issue-field>
+{{$.Details.StepsToReproduce}}</textarea>
+<label for="issue-edit-additional">Additional information</label><textarea id="issue-edit-additional" name="additional_information" rows="4" maxlength="16384" aria-describedby="issue-edit-error" data-issue-field>
+{{$.Details.AdditionalInformation}}</textarea>
+<label for="issue-edit-priority">Priority</label><input id="issue-edit-priority" type="number" name="priority" value="{{.Priority}}" required aria-describedby="issue-edit-error" data-issue-field>
+<button type="submit" disabled>Save issue</button>
+<p id="issue-edit-error" role="alert"></p><a href="#issue-inspector" data-reload-issue hidden>Reload issue</a>
+</form>
+{{end}}
+{{if .CanAssign}}
+<h3>Assign issue</h3>
+<div data-issue-handler-picker="/workspace/api/issues/{{$.Details.ID}}/handlers">
+<form method="get" action="/workspace/api/issues/{{$.Details.ID}}/handlers" aria-label="Search eligible handlers">
+<label for="issue-handler-search">Find a handler</label><input id="issue-handler-search" name="q" type="search" maxlength="255">
+<button type="submit" disabled>Search handlers</button>
+</form>
+<button type="button" data-next-candidate="{{.NextCandidate}}" disabled {{if not .NextCandidate}}hidden{{end}}>More handlers</button>
+<p role="status" aria-live="polite"></p>
+</div>
+<form id="issue-assignment-form" method="post" action="/workspace/api/issues/{{$.Details.ID}}" data-issue-write data-token="{{.Token}}" data-revision="{{.Revision}}">
+<label for="issue-assignee">Handler</label>
+<select id="issue-assignee" name="assignee" aria-describedby="issue-assign-error" data-issue-field>
+<option value="" data-permanent{{if not .Assignee}} selected{{end}}>Unassigned</option>
+{{if .Assignee}}<option value="{{.Assignee}}" data-permanent selected>{{.AssigneeName}}</option>{{end}}
+{{range .Candidates}}{{if ne .ID $.IssueEdit.Assignee}}<option value="{{.ID}}">{{.Name}} ({{.ID}})</option>{{end}}{{end}}
+</select>
+<button type="submit" disabled>Save assignment</button>
+<p id="issue-assign-error" role="alert"></p><a href="#issue-inspector" data-reload-issue hidden>Reload issue</a>
+</form>
+{{end}}
+{{end}}
 {{if .Details.Attachments}}<h3>Attachments</h3><ul data-issue-attachments>
 {{range .Details.Attachments}}<li data-attachment-id="{{.ID}}"><a href="/workspace/api/issues/{{$.Details.ID}}/attachments/{{.ID}}/content">{{.Filename}}</a> · {{.ByteCount}} bytes{{if .CanRemove}} <a href="/workspace/api/issues/{{$.Details.ID}}/attachments/{{.ID}}/remove">Remove attachment</a>{{end}}</li>{{end}}
 </ul>{{end}}

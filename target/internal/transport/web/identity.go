@@ -46,6 +46,7 @@ type Server struct {
 	compatibilityFilters *compatibilityEndpoints
 	navigation           issueNavigation
 	issueDetails         IssueDetailsReader
+	issueEdit            *issueEditHandler
 	attachmentReader     issues.AttachmentReader
 	attachmentUpload     *attachmentUploadHandler
 	attachmentRemoval    *attachmentRemovalHandler
@@ -94,6 +95,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if issue, file, action, found := attachmentRemovalSegments(r.RequestURI); found {
 		s.removeIssueAttachment(w, r, issue, file, action)
+		return
+	}
+	if rawID, found := issueHandlerSegment(r.RequestURI); found {
+		s.issueHandlers(w, r, rawID)
 		return
 	}
 	if rawID, found := issueDetailSegment(r.RequestURI); found {
