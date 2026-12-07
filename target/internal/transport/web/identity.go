@@ -48,6 +48,7 @@ type Server struct {
 	issueDetails         IssueDetailsReader
 	issueLifecycle       *issueLifecycleHandler
 	issueDuplicate       *issueDuplicateHandler
+	issueMove            *issueMoveHandler
 	issueRelationships   *issueRelationshipHandler
 	issueEdit            *issueEditHandler
 	attachmentReader     issues.AttachmentReader
@@ -110,6 +111,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if issue, found := issueDuplicateSegment(r.RequestURI); found {
 		s.resolveIssueDuplicate(w, r, issue)
+		return
+	}
+	if issue, found := issueMoveSegment(r.RequestURI); found {
+		s.moveIssue(w, r, issue)
 		return
 	}
 	if issue, edge, confirmation, found := issueRelationshipSegments(r.RequestURI); found {
