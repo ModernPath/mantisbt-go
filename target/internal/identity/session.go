@@ -21,6 +21,8 @@ type Account struct {
 	DisplayName string `json:"display_name"`
 	Verifier    string `json:"bcrypt"`
 	Enabled     bool   `json:"enabled"`
+	// Protected accounts may not manage API tokens (SR-351-0 c:4cba73fc, SR-350-0 c:a02d36c7).
+	Protected bool `json:"protected,omitempty"`
 }
 
 type session struct {

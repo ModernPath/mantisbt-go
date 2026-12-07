@@ -45,6 +45,7 @@ type Server struct {
 	compatibilityFilters *compatibilityEndpoints
 	navigation           issueNavigation
 	issueDetails         IssueDetailsReader
+	tokens               TokenSettings
 }
 
 func New(sessions *identity.Service, authority, origin string) *Server {
