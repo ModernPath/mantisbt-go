@@ -16,6 +16,27 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+func TestNoteAttachmentRefusalPreservesPrivateIntentAfterWithdrawal(t *testing.T) {
+	view := struct {
+		Form                     noteCreateForm
+		ReturnURL, Code, Message string
+	}{
+		Form:    noteCreateForm{Body: "Private draft", Visibility: "private"},
+		Message: "One or more attachments are not allowed.",
+	}
+	var response bytes.Buffer
+	if err := noteAttachmentRefusal.Execute(&response, view); err != nil {
+		t.Fatal(err)
+	}
+	html := response.String()
+	if !strings.Contains(html, "Private draft") ||
+		!strings.Contains(html, `name="visibility" required`) ||
+		!strings.Contains(html, `<option value="" disabled selected>Private visibility is unavailable. Choose a visibility.</option>`) ||
+		strings.Contains(html, `<option value="public" selected>`) {
+		t.Fatal("the recovery form did not preserve the draft and require an explicit choice after private access was withdrawn")
+	}
+}
+
 type noteAttachmentFormFixture struct {
 	queueDB
 	issue  string

@@ -39,7 +39,8 @@ const noteComposer = `{{define "note-composer"}}<form id="note-create-form" meth
 <input type="hidden" name="submission_key" value="{{.SubmissionKey}}">
 <label for="issue-note-body">Note</label><textarea id="issue-note-body" name="note" required>
 {{.Body}}</textarea>
-<label for="issue-note-visibility">Visibility</label><select id="issue-note-visibility" name="visibility">
+<label for="issue-note-visibility">Visibility</label><select id="issue-note-visibility" name="visibility" required>
+{{if and (eq .Visibility "private") (not .AllowPrivate)}}<option value="" disabled selected>Private visibility is unavailable. Choose a visibility.</option>{{end}}
 <option value="public"{{if ne .Visibility "private"}} selected{{end}}>Public</option>{{if .AllowPrivate}}<option value="private"{{if eq .Visibility "private"}} selected{{end}}>Private</option>{{end}}
 </select>{{template "attachment-picker" .Attachments}}<button type="submit">Add note</button></form>{{end}}`
 
