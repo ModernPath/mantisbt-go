@@ -50,7 +50,7 @@ func TestAttachmentContentHTTPResponses(t *testing.T) {
 			{"uppercase file UUID", http.MethodGet, attachmentTestRoute(newIssue, "5128B966-d440-45ac-8d20-56347abd4661"), session, nil, 404, "{\"error\":\"attachment_unavailable\"}\n", ""},
 			{"escaped file UUID", http.MethodGet, attachmentTestRoute(newIssue, "%35"+attachmentTestID[1:]), session, nil, 404, "{\"error\":\"attachment_unavailable\"}\n", ""},
 			{"unauthenticated malformed file UUID", http.MethodGet, attachmentTestRoute(newIssue, "bad"), "", nil, 401, "{\"error\":\"session_required\"}\n", ""},
-			{"bare file path", http.MethodGet, issueDetailPath + newIssue + "/attachments/" + attachmentTestID, session, nil, 404, "404 page not found\n", ""},
+			{"bare removal path cannot download", http.MethodGet, issueDetailPath + newIssue + "/attachments/" + attachmentTestID, session, nil, 405, "Method not allowed.\n", "DELETE"},
 			{"trailing slash", http.MethodGet, route + "/", session, nil, 404, "404 page not found\n", ""},
 			{"escaped route component", http.MethodGet, issueDetailPath + newIssue + "/%61ttachments/" + attachmentTestID + "/content", session, nil, 404, "404 page not found\n", ""},
 			{"wrong authority", http.MethodGet, route, session, func(r *http.Request) { r.Host = "elsewhere.test:8443" }, 400, "Invalid request authority.\n", ""},
