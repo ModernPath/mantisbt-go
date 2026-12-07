@@ -349,6 +349,15 @@ func TestOrdinaryPostgresFiltersRemainLiteralAndAuthorized(t *testing.T) {
 // SR-128-0 holds the first SQL snapshot before the twenty-first matching issue
 // is committed. A READ COMMITTED break incorrectly creates Next on the held response.
 func TestOrdinaryPostgresFiltersShareSnapshotWithContinuation(t *testing.T) {
+	checkOrdinaryFilterSnapshotContinuation(t, false)
+}
+
+func TestOrdinaryPostgresFiltersContinuationReadCommittedBreak(t *testing.T) {
+	checkOrdinaryFilterSnapshotContinuation(t, true)
+}
+
+func checkOrdinaryFilterSnapshotContinuation(t *testing.T, breakSnapshot bool) {
+	t.Helper()
 	db := openFilterDB(t)
 	for ordinal := 801; ordinal <= 820; ordinal++ {
 		db.issue(t, ordinal, firstActor, "Quartz match", "", "", "", "new", "public")
@@ -361,6 +370,11 @@ func TestOrdinaryPostgresFiltersShareSnapshotWithContinuation(t *testing.T) {
 	original := db.access.Project
 	block := true
 	db.access.Project = func(ctx context.Context, tx pgx.Tx, actor, scope string) (projects.Project, error) {
+		if block && breakSnapshot {
+			if _, err := tx.Exec(ctx, "SET TRANSACTION ISOLATION LEVEL READ COMMITTED"); err != nil {
+				return projects.Project{}, err
+			}
+		}
 		project, err := original(ctx, tx, actor, scope)
 		if block {
 			block = false
@@ -399,6 +413,15 @@ func TestOrdinaryPostgresFiltersShareSnapshotWithContinuation(t *testing.T) {
 	for ordinal := 820; ordinal >= 801; ordinal-- {
 		heldIDs = append(heldIDs, workspaceFixtureID(ordinal))
 	}
+	wantNext := `rel="next" href="/workspace?page=2&amp;project=` + pilotProject + `&amp;q=Quartz&amp;status=new"`
+	if breakSnapshot {
+		if held.Code != 200 || !strings.Contains(held.Body.String(), wantNext) ||
+			!strings.Contains(held.Body.String(), `id="count-new">22`) {
+			t.Fatalf("READ COMMITTED break did not expose a premature Next and count: HTTP %d", held.Code)
+		}
+		expectQueueIDs(t, held.Body.String(), append([]string{workspaceFixtureID(821)}, heldIDs[:19]...)...)
+		return
+	}
 	if held.Code != 200 || strings.Contains(held.Body.String(), "rel=\"next\"") ||
 		!strings.Contains(held.Body.String(), `id="count-new">21`) ||
 		!strings.Contains(held.Body.String(), "Select an issue.") {
@@ -407,7 +430,6 @@ func TestOrdinaryPostgresFiltersShareSnapshotWithContinuation(t *testing.T) {
 	expectQueueIDs(t, held.Body.String(), heldIDs...)
 
 	fresh := visit(db.server, http.MethodGet, path, "", db.session, nil)
-	wantNext := `rel="next" href="/workspace?page=2&amp;project=` + pilotProject + `&amp;q=Quartz&amp;status=new"`
 	if fresh.Code != 200 || !strings.Contains(fresh.Body.String(), wantNext) ||
 		!strings.Contains(fresh.Body.String(), `id="count-new">22`) {
 		t.Fatalf("fresh snapshot failed to show count and canonical Next: HTTP %d", fresh.Code)
