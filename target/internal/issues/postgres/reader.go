@@ -108,14 +108,17 @@ func (r *IssueReader) ReadDetails(ctx context.Context, tx pgx.Tx, actor, project
 	}
 	var detail issues.Details
 	var categoryID, reporterID string
+	var noteScope noteIssueScope
 	args = append(args, issueID)
 	err = tx.QueryRow(ctx, cte+`
 		SELECT i.id::text, i.project_id::text, i.project_name, i.category_id::text, i.reporter_id, i.summary,
-			i.description, i.steps, i.additional_information, i.status, i.resolution, i.visibility
-		FROM authorized_issues i
+			i.description, i.steps, i.additional_information, i.status, i.resolution, i.visibility,
+			i.read_role, `+selectNoteWritePolicy+`
+		FROM authorized_issues i LEFT JOIN issue_note_policies policy ON policy.project_id=i.project_id
 		WHERE i.id=$4::uuid`, args...).Scan(&detail.ID, &detail.Project.ID, &detail.Project.Name, &categoryID,
 		&reporterID, &detail.Summary, &detail.Description, &detail.StepsToReproduce, &detail.AdditionalInformation,
-		&detail.Status, &detail.Resolution, &detail.Visibility)
+		&detail.Status, &detail.Resolution, &detail.Visibility, &noteScope.role,
+		&noteScope.addThreshold, &noteScope.privateThreshold, &noteScope.readonlyOverride)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return issues.Details{}, issues.ErrIssueUnavailable
 	}
@@ -132,16 +135,32 @@ func (r *IssueReader) ReadDetails(ctx context.Context, tx pgx.Tx, actor, project
 		return issues.Details{}, issues.ErrIssueProjection
 	}
 	detail.Reporter = reporter
-	detail.History, err = r.history(ctx, tx, issueID)
+	noteScope.status = detail.Status
+	detail.CanCreateNote = noteScope.authorize("public") == nil
+	detail.CanCreatePrivateNote = noteScope.authorize("private") == nil
+	detail.Notes, err = r.readVisibleNotes(ctx, tx, cte, args)
+	if err != nil {
+		return issues.Details{}, err
+	}
+	detail.History, err = r.history(ctx, tx, issueID, detail.Notes)
 	if err != nil {
 		return issues.Details{}, err
 	}
 	return detail, nil
 }
 
-func (r *IssueReader) history(ctx context.Context, tx pgx.Tx, issueID string) ([]issues.HistoryEvent, error) {
-	rows, err := tx.Query(ctx, `SELECT actor_id, event_type FROM issue_history
-		WHERE issue_id=$1::uuid ORDER BY created_at, id`, issueID)
+func (r *IssueReader) history(ctx context.Context, tx pgx.Tx, issueID string, notes []issues.Note) ([]issues.HistoryEvent, error) {
+	visibleNoteIDs := make([]string, 0, len(notes))
+	for _, note := range notes {
+		visibleNoteIDs = append(visibleNoteIDs, note.ID)
+	}
+	rows, err := tx.Query(ctx, `SELECT actor_id, event_type, note_id FROM (
+		SELECT actor_id, event_type, '' AS note_id, created_at, id FROM issue_history
+		WHERE issue_id=$1::uuid
+		UNION ALL
+		SELECT actor_id, event_type, note_id::text, created_at, id FROM issue_note_activity
+		WHERE issue_id=$1::uuid AND note_id=ANY($2::uuid[])
+	) visible_history ORDER BY created_at, note_id, id`, issueID, visibleNoteIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -150,7 +169,7 @@ func (r *IssueReader) history(ctx context.Context, tx pgx.Tx, issueID string) ([
 	for rows.Next() {
 		var event issues.HistoryEvent
 		var actorID string
-		if err := rows.Scan(&actorID, &event.Type); err != nil {
+		if err := rows.Scan(&actorID, &event.Type, &event.NoteID); err != nil {
 			return nil, err
 		}
 		actor, ok := r.profiles.Username(actorID)

@@ -45,6 +45,7 @@ type Server struct {
 	compatibilityFilters *compatibilityEndpoints
 	navigation           issueNavigation
 	issueDetails         IssueDetailsReader
+	noteCreate           *noteCreateHandler
 }
 
 func New(sessions *identity.Service, authority, origin string) *Server {
@@ -58,6 +59,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if r.TLS == nil || r.Host != s.authority {
 		http.Error(w, "Invalid request authority.", http.StatusBadRequest)
+		return
+	}
+	if rawID, found := noteCreateSegment(r.RequestURI); found {
+		s.createIssueNote(w, r, rawID)
 		return
 	}
 	if rawID, found := issueDetailSegment(r.RequestURI); found {

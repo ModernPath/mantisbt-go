@@ -1,9 +1,16 @@
 package postgres
 
+import (
+	"context"
+
+	"github.com/jackc/pgx/v5"
+	"mantisbtmodern.local/pilot/internal/issues"
+)
+
 // VisibleIssueNotes is the Issues-owned projection for SR-128-0. Its caller
 // supplies the trusted actor, authorized issue and effective-role SQL aliases.
 // An invalid note threshold does not make another actor's private note visible.
-const VisibleIssueNotes = `SELECT note.note, note.legacy_note_id, note.author_id
+const VisibleIssueNotes = `SELECT note.id, note.note, note.legacy_note_id, note.author_id, note.visibility, note.created_at
 		FROM issue_notes note
 		WHERE note.issue_id=i.id AND (
 			note.visibility='public' OR
@@ -12,3 +19,32 @@ const VisibleIssueNotes = `SELECT note.note, note.legacy_note_id, note.author_id
 					WHEN note_policy.private_note_threshold IN (10,25,40,55,70) THEN note_policy.private_note_threshold
 					ELSE NULL END))
 		)`
+
+// Epic 945 U1: the Inspector and Temporary search share the same note visibility.
+func (r *IssueReader) readVisibleNotes(ctx context.Context, tx pgx.Tx, cte string, args []any) ([]issues.Note, error) {
+	rows, err := tx.Query(ctx, cte+`SELECT visible.id::text, visible.note, visible.author_id,
+		visible.visibility, visible.created_at
+		FROM authorized_issues i
+		LEFT JOIN workspace_filter_policies note_policy ON note_policy.scope=i.project_id::text
+		CROSS JOIN LATERAL (`+VisibleIssueNotes+`) visible
+		WHERE i.id=$4::uuid ORDER BY visible.created_at NULLS FIRST, visible.id`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var notes []issues.Note
+	for rows.Next() {
+		var note issues.Note
+		var authorID string
+		if err := rows.Scan(&note.ID, &note.Body, &authorID, &note.Visibility, &note.CreatedAt); err != nil {
+			return nil, err
+		}
+		if author, ok := r.profiles.Username(authorID); ok && author != "" {
+			note.Author = author
+		} else {
+			note.Author = "Unknown author"
+		}
+		notes = append(notes, note)
+	}
+	return notes, rows.Err()
+}

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -56,8 +57,12 @@ func openReportingDB(t *testing.T) *reportingDB {
 	db.exec(t, "CREATE SCHEMA "+db.schema)
 	t.Cleanup(func() { _, _ = admin.Exec(context.Background(), "DROP SCHEMA "+db.schema+" CASCADE") })
 	db.exec(t, "SET search_path TO "+db.schema)
-	for _, filename := range []string{"0001_issue_reporting.sql", "0002_projects.sql", "0003_project_reporting.sql", "0004_issue_read_policy.sql"} {
-		migration, err := os.ReadFile("../../../migrations/" + filename)
+	files, err := filepath.Glob("../../../migrations/*.sql")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("find fixture migrations: %v", err)
+	}
+	for _, filename := range files {
+		migration, err := os.ReadFile(filename)
 		if err != nil {
 			t.Fatal(err)
 		}

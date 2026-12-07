@@ -1,0 +1,161 @@
+package web
+
+import (
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"io"
+	"mime"
+	"net/http"
+	"net/url"
+	"strings"
+
+	"mantisbtmodern.local/pilot/internal/issues"
+	"mantisbtmodern.local/pilot/internal/reporting"
+)
+
+const maxNoteFormBytes = 1 << 20
+
+type noteCreateHandler struct {
+	service issues.NoteCreator
+	secret  [32]byte
+}
+
+type noteCreateForm struct {
+	Action, Token, SubmissionKey string
+}
+
+func (s *Server) AttachNoteCreation(service issues.NoteCreator) error {
+	handler := &noteCreateHandler{service: service}
+	if _, err := rand.Read(handler.secret[:]); err != nil {
+		return err
+	}
+	s.noteCreate = handler
+	return nil
+}
+
+func noteCreateSegment(rawTarget string) (string, bool) {
+	rawPath, _, _ := strings.Cut(rawTarget, "?")
+	segment, found := strings.CutPrefix(rawPath, issueDetailPath)
+	issue, suffix := strings.CutSuffix(segment, "/notes")
+	return issue, found && suffix && issue != "" && !strings.Contains(issue, "/")
+}
+
+func (h *noteCreateHandler) form(actor, session, issue string) (*noteCreateForm, error) {
+	var nonce [32]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		return nil, err
+	}
+	key := base64.RawURLEncoding.EncodeToString(nonce[:])
+	return &noteCreateForm{
+		Action:        issueDetailPath + issue + "/notes",
+		Token:         h.sign("form", actor, session, issue, key),
+		SubmissionKey: key + "." + h.sign("submission", actor, session, issue, key),
+	}, nil
+}
+
+func (h *noteCreateHandler) sign(purpose, actor, session, issue, key string) string {
+	scope, _ := json.Marshal([6]string{"workspace.note.create", purpose, actor, session, issue, key})
+	mac := hmac.New(sha256.New, h.secret[:])
+	_, _ = mac.Write(scope)
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+}
+
+// Epic 945 S1 and S2: use verified session identity and an exact-origin form proof.
+func (s *Server) createIssueNote(w http.ResponseWriter, r *http.Request, issue string) {
+	session := requestSession(r)
+	actor, ok := s.sessions.Actor(session)
+	if !ok {
+		writeIssueError(w, http.StatusUnauthorized, "session_required")
+		return
+	}
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w, "POST")
+		return
+	}
+	if s.noteCreate == nil || !issues.ValidID(issue) {
+		writeIssueError(w, http.StatusNotFound, "issue_unavailable")
+		return
+	}
+	if origins := r.Header.Values("Origin"); len(origins) != 1 || origins[0] != s.origin {
+		writeIssueError(w, http.StatusForbidden, "invalid_origin")
+		return
+	}
+	if r.URL.RawQuery != "" || r.URL.ForceQuery {
+		writeIssueError(w, http.StatusBadRequest, "invalid_note_form")
+		return
+	}
+	media, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || len(r.Header.Values("Content-Type")) != 1 || media != "application/x-www-form-urlencoded" ||
+		(len(params) != 0 && (len(params) != 1 || !strings.EqualFold(params["charset"], "UTF-8"))) {
+		writeIssueError(w, http.StatusUnsupportedMediaType, "unsupported_form")
+		return
+	}
+	if r.Body == nil {
+		writeIssueError(w, http.StatusBadRequest, "invalid_note_form")
+		return
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxNoteFormBytes))
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		writeIssueError(w, http.StatusRequestEntityTooLarge, "note_form_too_large")
+		return
+	}
+	form, parseErr := url.ParseQuery(string(body))
+	if err != nil || parseErr != nil || !validNoteCreateFields(form) {
+		writeIssueError(w, http.StatusBadRequest, "invalid_note_form")
+		return
+	}
+	key, signature, present := strings.Cut(form.Get("submission_key"), ".")
+	if !present || !signatureValue(key) ||
+		!equalSignature(form.Get("form_token"), s.noteCreate.sign("form", actor, session, issue, key)) ||
+		!equalSignature(signature, s.noteCreate.sign("submission", actor, session, issue, key)) {
+		writeIssueError(w, http.StatusForbidden, "invalid_form_token")
+		return
+	}
+	if current, active := s.sessions.Actor(session); !active || current != actor {
+		writeIssueError(w, http.StatusUnauthorized, "session_required")
+		return
+	}
+
+	result, err := s.noteCreate.service.CreateNote(r.Context(), actor, issues.NoteDraft{
+		IssueID: issue, Body: form.Get("note"), Visibility: form.Get("visibility"), SubmissionKey: key,
+	})
+	switch {
+	case errors.Is(err, issues.ErrIssueUnavailable):
+		writeIssueError(w, http.StatusNotFound, "issue_unavailable")
+	case errors.Is(err, issues.ErrNoteReadOnly):
+		writeIssueError(w, http.StatusForbidden, "note_read_only")
+	case errors.Is(err, issues.ErrNoteForbidden):
+		writeIssueError(w, http.StatusForbidden, "note_forbidden")
+	case errors.Is(err, issues.ErrNoteConflict):
+		writeIssueError(w, http.StatusConflict, "submission_conflict")
+	case errors.Is(err, issues.ErrInvalidNote):
+		writeIssueError(w, http.StatusUnprocessableEntity, "invalid_note")
+	case err != nil || !issues.ValidID(result.ProjectID):
+		writeIssueError(w, http.StatusInternalServerError, "note_create_failed")
+	default:
+		target := queueURL(reporting.Request{Project: result.ProjectID}, 0, issue) + "#issue-inspector"
+		http.Redirect(w, r, target, http.StatusSeeOther)
+	}
+}
+
+func validNoteCreateFields(form url.Values) bool {
+	if len(form["note"]) != 1 || len(form["visibility"]) != 1 {
+		return false
+	}
+	for field, values := range form {
+		switch field {
+		case "note", "visibility", "form_token", "submission_key":
+			if len(values) != 1 {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}

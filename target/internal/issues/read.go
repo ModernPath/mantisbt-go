@@ -23,8 +23,9 @@ type IssueProject struct {
 }
 
 type HistoryEvent struct {
-	Type  string `json:"type"`
-	Actor string `json:"actor"`
+	Type   string `json:"type"`
+	Actor  string `json:"actor"`
+	NoteID string `json:"-"`
 }
 
 type Details struct {
@@ -40,6 +41,9 @@ type Details struct {
 	Resolution            string         `json:"resolution"`
 	Visibility            string         `json:"visibility"`
 	History               []HistoryEvent `json:"history"`
+	Notes                 []Note         `json:"-"`
+	CanCreateNote         bool           `json:"-"`
+	CanCreatePrivateNote  bool           `json:"-"`
 }
 
 type ProfileReader interface {

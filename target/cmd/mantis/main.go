@@ -65,6 +65,9 @@ func main() {
 		handler.AttachReportOptions(reader)
 		issueReader := reportstore.NewIssueReader(pool, reader, app.IssueProfiles{Identity: sessions})
 		handler.AttachIssueRead(issues.NewReading(issueReader))
+		if err := handler.AttachNoteCreation(issueReader); err != nil {
+			log.Fatal("could not initialize issue note creation")
+		}
 		pageSize := 20
 		if setting := os.Getenv("MANTIS_PILOT_COMPAT_PAGE_SIZE"); setting != "" {
 			pageSize, err = strconv.Atoi(setting)
