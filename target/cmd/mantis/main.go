@@ -75,6 +75,9 @@ func main() {
 		issueReader := reportstore.NewIssueReader(pool, reader, app.IssueProfiles{Identity: sessions})
 		handler.AttachIssueRead(issues.NewReading(issueReader))
 		handler.AttachAttachmentReader(issueReader)
+		if err := handler.AttachAttachmentUpload(issueReader); err != nil {
+			log.Fatal("could not initialize issue attachment upload")
+		}
 		if err := handler.AttachNoteCreation(issueReader); err != nil {
 			log.Fatal("could not initialize issue note creation")
 		}

@@ -159,20 +159,23 @@ func (r *IssueReader) history(ctx context.Context, tx pgx.Tx, cte string, args [
 		visibleNoteIDs = append(visibleNoteIDs, note.ID)
 	}
 	rows, err := tx.Query(ctx, cte+`SELECT actor_id, event_type, note_id,
-		CASE WHEN event_type='note_deleted' THEN created_at END FROM (
-		SELECT actor_id, event_type, '' AS note_id, created_at, id FROM issue_history
+		occurred_at FROM (
+		SELECT actor_id, event_type, '' AS note_id, created_at, id, NULL::timestamptz AS occurred_at FROM issue_history
 		WHERE issue_id=$4::uuid AND event_type <> 'note_deleted'
 		UNION ALL
-		SELECT actor_id, event_type, note_id::text, created_at, id FROM issue_note_activity
+		SELECT actor_id, event_type, note_id::text, created_at, id, NULL::timestamptz FROM issue_note_activity
 		WHERE issue_id=$4::uuid AND note_id=ANY($5::uuid[]) AND event_type <> 'note_deleted'
 		UNION ALL
-		SELECT activity.actor_id, activity.event_type, '', activity.created_at, activity.id
+		SELECT activity.actor_id, activity.event_type, '', activity.created_at, activity.id, activity.created_at
 		FROM authorized_issues i
 		JOIN issue_note_activity activity ON activity.issue_id=i.id
 		JOIN issue_notes note ON note.issue_id=i.id AND note.id=activity.note_id
 		LEFT JOIN workspace_filter_policies note_policy ON note_policy.scope=i.project_id::text
 		WHERE i.id=$4::uuid AND activity.event_type='note_deleted' AND note.retired_at IS NOT NULL
 			AND (activity.actor_id=$1 OR note.author_id=$1 OR i.read_role >= `+privateNoteReadThreshold+`)
+		UNION ALL
+		SELECT actor_id, event_type, COALESCE(note_id::text,''), created_at, id, created_at FROM issue_attachment_activity
+		WHERE issue_id=$4::uuid AND (note_id IS NULL OR note_id=ANY($5::uuid[]))
 	) visible_history ORDER BY created_at, note_id, id`, append(args, visibleNoteIDs)...)
 	if err != nil {
 		return nil, err

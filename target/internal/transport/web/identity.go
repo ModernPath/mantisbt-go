@@ -47,6 +47,7 @@ type Server struct {
 	navigation           issueNavigation
 	issueDetails         IssueDetailsReader
 	attachmentReader     issues.AttachmentReader
+	attachmentUpload     *attachmentUploadHandler
 	noteCreate           *noteCreateHandler
 	noteEdit             *noteEditHandler
 	noteVisibility       *noteVisibilityHandler
@@ -80,6 +81,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if issue, note, found := noteDeleteSegments(r.RequestURI); found {
 		s.deleteIssueNote(w, r, issue, note)
+		return
+	}
+	if issue, found := attachmentUploadSegment(r.RequestURI); found {
+		s.uploadIssueAttachments(w, r, issue)
 		return
 	}
 	if issue, attachment, found := attachmentContentSegments(r.RequestURI); found {

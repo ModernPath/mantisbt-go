@@ -98,6 +98,23 @@ detail and downloads. The Inspector and the download route both check
 current issue and note access. The download serves the stored bytes as a
 file attachment. This read path needs no attachment table write grants.
 
+Existing-parent uploads also need direct SELECT on
+`issue_attachment_upload_policies`, `issue_attachment_upload_receipts`, and
+`issue_attachment_activity`. Grant INSERT on `issue_attachments`,
+`issue_attachment_upload_receipts`, and `issue_attachment_activity`, plus
+USAGE on the attachment activity identity sequence. Keep upload policy writes
+under the provisioning role. Its ordinary INSERT, UPDATE and DELETE commands
+on the relevant project, membership and policy tables take the exclusive
+authorization guard through the migration-installed database triggers.
+
+An eligible workspace client GETs `/workspace/api/issues/{issueId}/attachments`
+with optional `note_id` to obtain the signed form token, submission key, and
+current limits. Submit both values and any selected note ID with the repeated
+`files` parts of a same-origin multipart POST to the collection route.
+The response lists each stored file ID, filename, media type and byte count.
+An identical, still-authorized retry returns the saved batch. The project
+default is ten files of at most 5 MiB each, with SVG extensions denied.
+
 `MANTIS_PILOT_COMPAT_PAGE_SIZE` selects the configured compatibility page
 size and defaults to 20. Use 0 for all results. `MANTIS_PILOT_COMPAT_STICKY`
 enables sticky-first ordering. `MANTIS_PILOT_COMPAT_TAG_SEPARATOR`

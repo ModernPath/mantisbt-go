@@ -77,6 +77,7 @@ def database_fixture(dsn):
             GRANT INSERT ON issues, issue_history, issue_submission_receipts TO {role};
             GRANT UPDATE (updated_at) ON issues TO {role};
             GRANT INSERT ON issue_notes, issue_note_activity, issue_note_receipts TO {role};
+            GRANT INSERT ON issue_attachments, issue_attachment_activity, issue_attachment_upload_receipts TO {role};
             GRANT INSERT ON issue_note_revisions TO {role};
             GRANT UPDATE (note, visibility, version, edited_at, retired_at) ON issue_notes TO {role};
             GRANT DELETE ON issue_attachments TO {role};

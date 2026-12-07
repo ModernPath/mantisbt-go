@@ -17,6 +17,7 @@ var requiredStores = []string{
 	"project_actor_roles", "project_issue_read_policies", "issue_monitors",
 	"reporting_queue_settings", "legacy_actor_aliases", "issue_notes", "issue_tags",
 	"issue_note_policies", "issue_note_activity", "issue_note_receipts", "issue_attachments",
+	"issue_attachment_upload_policies", "issue_attachment_upload_receipts", "issue_attachment_activity",
 	"issue_tag_links", "issue_relationships", "issue_custom_filter_fields", "issue_custom_filter_values",
 	"workspace_filter_policies", "workspace_working_filters", "workspace_named_filters",
 }
