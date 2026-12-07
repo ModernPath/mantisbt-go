@@ -20,7 +20,7 @@ type CompatibilityProvider struct {
 
 func (p CompatibilityProvider) Filter(ctx context.Context, tx pgx.Tx, req reporting.Request, nextBind int) (QueueFilter, error) {
 	if req.View == "" {
-		where, args := ordinaryPredicate(reporting.OrdinaryFilter{Query: req.Search, Status: req.Status}, nextBind)
+		where, args := ordinaryPredicate(reporting.OrdinaryFilter{Query: req.Search, Status: req.Status, Category: req.Category, Severity: req.Severity}, nextBind)
 		return QueueFilter{Where: where, Args: args}, nil
 	}
 

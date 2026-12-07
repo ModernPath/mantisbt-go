@@ -69,12 +69,14 @@ func (s *Server) workflowEffectiveGet(w http.ResponseWriter, r *http.Request, pr
 	s.sessions.WithSession(token, func(binding identity.SessionBinding, _, _ time.Time) {
 		formProof, _ = s.adminConfirm.issue(binding)
 	})
+	transitionsBytes, _ := json.Marshal(eff.Policy.Transitions)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_ = workflowTmpl.Execute(w, struct {
-		ProjectID string
-		Effective issues.EffectiveWorkflow
-		FormProof string
-	}{ProjectID: projectID, Effective: eff, FormProof: formProof})
+		ProjectID       string
+		Effective       issues.EffectiveWorkflow
+		FormProof       string
+		TransitionsJSON string
+	}{ProjectID: projectID, Effective: eff, FormProof: formProof, TransitionsJSON: string(transitionsBytes)})
 }
 
 func (s *Server) workflowPolicyPost(w http.ResponseWriter, r *http.Request, projectID string) {
@@ -165,6 +167,7 @@ var workflowTmpl = template.Must(template.New("workflow-admin").Parse(`<!doctype
 <form method="post" action="/workspace/admin/projects/{{.ProjectID}}/workflow">
 <input type="hidden" name="form_proof" value="{{.FormProof}}">
 <input type="hidden" name="action" value="update">
+<input type="hidden" name="transitions" value="{{.TransitionsJSON}}">
 <label>Update threshold <input name="update_threshold" type="number" value="{{.Effective.Policy.UpdateThreshold}}"></label>
 <label>Resolve threshold <input name="resolve_threshold" type="number" value="{{.Effective.Policy.ResolveThreshold}}"></label>
 <label>Close threshold <input name="close_threshold" type="number" value="{{.Effective.Policy.CloseThreshold}}"></label>

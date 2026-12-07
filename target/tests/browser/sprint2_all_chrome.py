@@ -75,6 +75,12 @@ def run_admin_and_workspace_checks(base: str, password: str) -> None:
         assert "Effective Workflow Policy" in page.content(), "958/959: missing Effective Workflow Policy page"
         assert "Transitions" in page.content(), "958/959: missing Transitions section"
         assert page.locator("form[action$='/workflow'] button:has-text('Save workflow')").count() == 1, "958: missing Save workflow form"
+        page.fill("form[action$='/workflow'] input[name='resolve_threshold']", "55")
+        page.click("form[action$='/workflow'] button:has-text('Save workflow')")
+        page.wait_for_url(f"**/workspace/admin/projects/{projects.PUBLIC_PROJECT}/workflow/effective")
+        assert "Resolve threshold: 55" in page.content(), "958: saved workflow threshold missing"
+        page.click("form[action$='/workflow'] button:has-text('Restore defaults')")
+        page.wait_for_url(f"**/workspace/admin/projects/{projects.PUBLIC_PROJECT}/workflow/effective")
         try:
             assert "999" in page.locator("[data-provenance]").inner_text(), "958/959 break mismatch"
             raise RuntimeError("958/959 break did not fail")
@@ -115,6 +121,9 @@ def run_admin_and_workspace_checks(base: str, password: str) -> None:
         page.wait_for_url("**/workspace**")
 
         # Epic 963: Summary drill-through (status, project, category, severity) + break
+        page.goto(f"{base}/workspace/summary?project={projects.PUBLIC_PROJECT}")
+        assert "Issue summary" in page.content(), "963: missing Issue summary page on /workspace/summary"
+        assert "By severity" in page.content(), "963: missing By severity section"
         page.goto(f"{base}/workspace/reports/summary?project={projects.PUBLIC_PROJECT}")
         assert "Issue summary" in page.content(), "963: missing Issue summary page"
         assert "By severity" in page.content(), "963: missing By severity section"

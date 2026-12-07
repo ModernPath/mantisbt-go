@@ -122,7 +122,7 @@ func parseCompatibilityView(raw map[string][]string, req *reporting.Request) err
 func (h *compatibilityEndpoints) Parse(_ context.Context, raw map[string][]string, req *reporting.Request) error {
 	if len(raw["view"]) == 0 && len(raw["filter"]) == 0 {
 		filter, err := reporting.ParseOrdinaryFilter(raw)
-		req.Search, req.Status = filter.Query, filter.Status
+		req.Search, req.Status, req.Category, req.Severity = filter.Query, filter.Status, filter.Category, filter.Severity
 		return err
 	}
 	if len(raw["q"]) != 0 || len(raw["status"]) != 0 {
@@ -576,6 +576,19 @@ func (h *compatibilityEndpoints) summary(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	if len(raw["view"]) == 0 && len(raw["filter"]) == 0 && len(raw["q"]) == 0 && len(raw["status"]) == 0 {
+		if sr, ok := h.reader.(SummaryReportReader); ok {
+			breakdowns, err := sr.ReadSummaryReport(r.Context(), req)
+			if err != nil {
+				filterFailure(w, err)
+				return
+			}
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_ = summaryReportTemplate.Execute(w, struct {
+				Project    string
+				Breakdowns []reporting.SummaryBreakdown
+			}{Project: req.Project, Breakdowns: breakdowns})
+			return
+		}
 		req.View = "summary-defaults"
 	} else {
 		if err := parseCompatibilityView(raw, &req); err != nil || req.View != "temporary" ||
@@ -612,6 +625,19 @@ func (h *compatibilityEndpoints) summaryReport(w http.ResponseWriter, r *http.Re
 		return
 	}
 	if len(raw["view"]) == 0 && len(raw["filter"]) == 0 && len(raw["q"]) == 0 && len(raw["status"]) == 0 {
+		if sr, ok := h.reader.(SummaryReportReader); ok {
+			breakdowns, err := sr.ReadSummaryReport(r.Context(), req)
+			if err != nil {
+				filterFailure(w, err)
+				return
+			}
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_ = summaryReportTemplate.Execute(w, struct {
+				Project    string
+				Breakdowns []reporting.SummaryBreakdown
+			}{Project: req.Project, Breakdowns: breakdowns})
+			return
+		}
 		req.View = "summary-defaults"
 	} else {
 		if err := parseCompatibilityView(raw, &req); err != nil || req.View != "temporary" ||
