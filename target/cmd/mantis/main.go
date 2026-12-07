@@ -27,8 +27,12 @@ import (
 	projectstore "mantisbtmodern.local/pilot/internal/projects/postgres"
 	queuestore "mantisbtmodern.local/pilot/internal/reporting/postgres"
 	"mantisbtmodern.local/pilot/internal/transport/api"
+	"mantisbtmodern.local/pilot/internal/transport/compat"
 	"mantisbtmodern.local/pilot/internal/transport/web"
 )
+
+// Set via -ldflags "-X main.version=..." for a released binary.
+var version = "2.30.0-dev"
 
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "diagnose" {
@@ -74,7 +78,14 @@ func main() {
 		log.Fatal(err)
 	}
 	handler := web.New(sessions, *authority, origin)
-	var native *api.Server
+	nativeOptions := api.Options{
+		Offline:  os.Getenv("MANTIS_PILOT_OFFLINE") == "1",
+		Disabled: os.Getenv("MANTIS_PILOT_API_ENABLED") == "0",
+		Version:  version,
+		Profiles: sessions,
+	}
+	native := api.New(nil, nil, *authority, nativeOptions)
+	var compatAdapter *compat.Server
 	if databaseURL := os.Getenv("MANTIS_PILOT_DATABASE_URL"); databaseURL != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		pool, err := openReadyDatabase(ctx, databaseURL, os.Getenv("MANTIS_APPLICATION_SCHEMA"))
@@ -156,10 +167,11 @@ func main() {
 		// Epic 965: Identity's API tokens for the settings page and the native API (EC-1).
 		tokens := identity.NewTokenService(sessions, identitystore.NewTokenStore(pool), app.TokenProjects{Reader: reader}, nil)
 		handler.AttachAPITokens(tokens)
-		native = api.New(tokens, app.TokenScope{Projects: reader}, *authority)
+		native = api.New(tokens, app.TokenScope{Projects: reader}, *authority, nativeOptions)
+		compatAdapter = compat.New(tokens, app.TokenScope{Projects: reader}, issueReader, issues.NewReporting(app.ReportingProjects{Reader: reader}, reportstore.New(pool)), queue, *authority, compat.Config{}, time.Now)
 	}
 	server := &http.Server{
-		Addr: *listen, Handler: api.Mount(handler, native),
+		Addr: *listen, Handler: compat.Mount(api.Mount(handler, native), compatAdapter),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,
 		WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second,
 		TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12},

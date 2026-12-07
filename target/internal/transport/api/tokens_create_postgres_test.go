@@ -30,7 +30,7 @@ func TestNativeTokenCreateForCurrentAccount(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &keys); err != nil || len(keys) != 6 {
 		t.Fatalf("create response keys %v; want id, name, token, scope, expires_at, user", keys)
 	}
-	if w.Header().Get("Cache-Control") != "no-store" || !strings.HasPrefix(w.Header().Get("Content-Type"), "application/json") {
+	if w.Header().Get("Cache-Control") != nativeExpectedCacheControl || !strings.HasPrefix(w.Header().Get("Content-Type"), "application/json") {
 		t.Fatalf("create response headers %v", w.Header())
 	}
 	if created.Name != "ci" || created.User.ID != ownerID || created.User.Name != "owner" || len(created.Token) != 43 ||
