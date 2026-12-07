@@ -1,0 +1,157 @@
+{
+  "category_fixture": {
+    "different_name_issue": 702,
+    "hidden_same_name_issue": 704,
+    "shared_name_pairs": [
+      {
+        "category": 94111,
+        "issue": 701,
+        "project": 1
+      },
+      {
+        "category": 94112,
+        "issue": 705,
+        "project": 702
+      },
+      {
+        "category": 94113,
+        "issue": 706,
+        "project": 703,
+        "project_unavailable": true
+      }
+    ],
+    "unclassified_issue": 703,
+    "unclassified_issue_category_id_after_removal": 0
+  },
+  "legacy_reference": "3c2f93d64fee9783154415b1aee99f733818601e",
+  "persistent_actions": {
+    "name_or_none": {
+      "redirect": "/view_all_bug_page.php",
+      "redirect_http": 302,
+      "stored_category_selectors": [
+        "Shared fixture category",
+        "-2"
+      ],
+      "stored_project_selectors": [
+        0
+      ],
+      "temporary_key": false,
+      "visible_issue_ids": [
+        701,
+        703,
+        705
+      ]
+    },
+    "none_after_category_removal": {
+      "redirect": "/view_all_bug_page.php",
+      "redirect_http": 302,
+      "stored_category_selectors": [
+        "-2"
+      ],
+      "stored_project_selectors": [
+        0
+      ],
+      "temporary_key": false,
+      "visible_issue_ids": [
+        703
+      ]
+    },
+    "shared_name": {
+      "redirect": "/view_all_bug_page.php",
+      "redirect_http": 302,
+      "stored_category_selectors": [
+        "Shared fixture category"
+      ],
+      "stored_project_selectors": [
+        0
+      ],
+      "temporary_key": false,
+      "visible_issue_ids": [
+        701,
+        705
+      ]
+    }
+  },
+  "temporary_searches": {
+    "category_id_as_text": {
+      "redirect": "/view_all_bug_page.php",
+      "redirect_http": 302,
+      "supplied_category_selectors": [
+        "94111"
+      ],
+      "supplied_project_scope": 0,
+      "temporary_key": true,
+      "visible_issue_ids": [],
+      "working_row_unchanged": true
+    },
+    "different_name": {
+      "redirect": "/view_all_bug_page.php",
+      "redirect_http": 302,
+      "supplied_category_selectors": [
+        "Different fixture category"
+      ],
+      "supplied_project_scope": 0,
+      "temporary_key": true,
+      "visible_issue_ids": [
+        702
+      ],
+      "working_row_unchanged": true
+    },
+    "first_project_only": {
+      "redirect": "/view_all_bug_page.php",
+      "redirect_http": 302,
+      "supplied_category_selectors": [
+        "Shared fixture category"
+      ],
+      "supplied_project_scope": 1,
+      "temporary_key": true,
+      "visible_issue_ids": [
+        701
+      ],
+      "working_row_unchanged": true
+    },
+    "name_or_none": {
+      "redirect": "/view_all_bug_page.php",
+      "redirect_http": 302,
+      "supplied_category_selectors": [
+        "Shared fixture category",
+        "-2"
+      ],
+      "supplied_project_scope": 0,
+      "temporary_key": true,
+      "visible_issue_ids": [
+        701,
+        703,
+        705
+      ],
+      "working_row_unchanged": true
+    },
+    "none_after_category_removal": {
+      "redirect": "/view_all_bug_page.php",
+      "redirect_http": 302,
+      "supplied_category_selectors": [
+        "-2"
+      ],
+      "supplied_project_scope": 0,
+      "temporary_key": true,
+      "visible_issue_ids": [
+        703
+      ],
+      "working_row_unchanged": true
+    },
+    "shared_name": {
+      "redirect": "/view_all_bug_page.php",
+      "redirect_http": 302,
+      "supplied_category_selectors": [
+        "Shared fixture category"
+      ],
+      "supplied_project_scope": 0,
+      "temporary_key": true,
+      "visible_issue_ids": [
+        701,
+        705
+      ],
+      "working_row_unchanged": true
+    }
+  }
+}

@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Workspace · MantisBT</title>{{if .Refresh}}<meta http-equiv="refresh" content="{{.Refresh}};url={{.CurrentURL}}">{{end}}<style>#issue-queue tr[data-recently-changed] { font-weight: 700 }</style></head>
+<body><header><span id="current-account">{{.Account}}</span><form method="post" action="/workspace/sign-out"><button type="submit">Sign out</button></form></header>
+<main><h1>Workspace</h1>
+<nav aria-label="Project scope"><a href="{{.ProjectPickerURL}}">Choose project</a> <a href="/workspace">All Projects</a></nav>
+{{if .Project.ID}}<p id="current-project">{{.Project.Name}}</p>{{if .CanReport}}<a href="/workspace/issues/new?project={{.Project.ID}}">Report issue</a>{{end}}
+{{else}}<a href="/workspace/projects">Choose a project to report an issue</a>{{end}}
+{{if .Ordinary}}
+<form action="/workspace" method="get" aria-label="Filter issues">
+{{if .Project.ID}}<input type="hidden" name="project" value="{{.Project.ID}}">{{end}}
+<label>Search <input name="q" value="{{.Search}}"></label>
+<label>Status <select name="status"><option value="">All statuses</option>
+<option value="new" {{if eq .Status "new"}}selected{{end}}>New</option>
+<option value="in-progress" {{if eq .Status "in-progress"}}selected{{end}}>In progress</option>
+<option value="resolved" {{if eq .Status "resolved"}}selected{{end}}>Resolved</option>
+</select></label><button type="submit">Apply filters</button> <a href="{{.ResetURL}}">Reset filters</a>
+</form>
+{{end}}
+{{with .FilterPanel}}
+<nav aria-label="Saved filters"><a href="{{.Working}}">Working filters</a>
+{{if .Print}} <a href="{{.Print}}">Print issues</a> <a href="{{.Summary}}">Summary</a>{{end}}
+</nav>
+<details>
+<summary>Temporary search</summary>
+<form method="get" action="/workspace/search" aria-label="Temporary search">
+{{if $.Project.ID}}<input type="hidden" name="project" value="{{$.Project.ID}}">{{end}}
+<label>Search <input name="search"></label>
+{{template "compatibility-status"}}
+{{template "compatibility-options"}}
+<button type="submit">Search temporarily</button>
+<button type="submit" name="print" value="1">Search and print</button>
+</form>
+</details>
+{{range .Forms}}
+<form method="post" action="/workspace/filter-actions" aria-label="{{.Label}}">
+<input type="hidden" name="action" value="{{.Action}}"><input type="hidden" name="form_token" value="{{.Token}}">
+<input type="hidden" name="view" value="{{$.FilterPanel.View}}">
+{{if $.FilterPanel.Key}}<input type="hidden" name="filter" value="{{$.FilterPanel.Key}}">{{end}}
+{{if $.Project.ID}}<input type="hidden" name="project" value="{{$.Project.ID}}">{{end}}
+{{if eq .Action "fresh"}}
+<label>Search <input name="search"></label>
+{{template "compatibility-status"}}
+{{template "compatibility-options"}}
+{{end}}
+{{if eq .Action "merge"}}
+<label>Search <input name="search" value="{{$.FilterPanel.Search}}"></label>
+{{template "compatibility-status"}}
+{{template "compatibility-highlight"}}
+{{end}}
+{{if eq .Action "restore"}}<label>Saved filter ID <input name="named_filter" required></label>{{end}}
+{{template "compatibility-destination"}}
+<button type="submit">{{.Label}}</button></form>
+{{end}}
+{{end}}
+<section aria-label="Issue counts"><dl>
+<dt>New</dt><dd id="count-new">{{.Counts.New}}</dd>
+<dt>In progress</dt><dd id="count-in-progress">{{.Counts.InProgress}}</dd>
+<dt>Resolved</dt><dd id="count-resolved">{{.Counts.Resolved}}</dd>
+</dl></section>
+<section aria-label="Issue queue">
+<table id="issue-queue"><thead><tr>{{range .Headers}}<th scope="col">{{.}}</th>{{end}}</tr></thead>
+<tbody>{{range .Rows}}<tr data-issue-id="{{.ID}}"{{if .RecentlyChanged}} data-recently-changed="true"{{end}}>{{range .Cells}}<td>{{if .Link}}<a href="{{.Link}}">{{.Text}}</a>{{else}}{{.Text}}{{end}}</td>{{end}}</tr>{{end}}</tbody></table>
+{{if not .Rows}}<p>No issues on this page.</p>{{end}}
+<p id="queue-range">{{.First}}–{{.Last}} of {{.Total}}</p>
+<nav aria-label="Issue pages">{{if .PreviousURL}}<a rel="prev" href="{{.PreviousURL}}">Previous</a>{{end}} {{if .NextURL}}<a rel="next" href="{{.NextURL}}">Next</a>{{end}}</nav>
+</section>
+<aside id="issue-inspector" aria-label="Issue details">
+{{if .Details}}
+<h2>{{.Details.Summary}}</h2>
+<dl>
+<dt>ID</dt><dd>{{.Details.ID}}</dd><dt>Project</dt><dd>{{.Details.Project.Name}}</dd>
+<dt>Category</dt><dd data-issue-category="{{.Details.Category}}">{{.Details.Category}}</dd><dt>Reporter</dt><dd data-issue-reporter="{{.Details.Reporter}}">{{.Details.Reporter}}</dd>
+<dt>Status</dt><dd data-issue-status="{{.Details.Status}}">{{.Details.Status}}</dd><dt>Resolution</dt><dd data-issue-resolution="{{.Details.Resolution}}">{{.Details.Resolution}}</dd>
+<dt>Visibility</dt><dd data-issue-visibility="{{.Details.Visibility}}">{{.Details.Visibility}}</dd>
+</dl>
+<h3>Description</h3><div style="white-space:pre-wrap">{{.Details.Description}}</div>
+<h3>Steps to reproduce</h3><div style="white-space:pre-wrap">{{.Details.StepsToReproduce}}</div>
+<h3>Additional information</h3><div style="white-space:pre-wrap">{{.Details.AdditionalInformation}}</div>
+{{if .Details.History}}<h3>History</h3><ul data-issue-history>{{range .Details.History}}<li data-history-type="{{.Type}}">{{.Type}} · {{.Actor}}</li>{{end}}</ul>{{end}}
+<nav aria-label="Adjacent issues">{{if .PreviousIssue}}<a href="{{.PreviousIssue}}">Previous issue</a>{{end}} {{if .NextIssue}}<a href="{{.NextIssue}}">Next issue</a>{{end}}</nav>
+{{else if .IssueRequested}}<p>Issue unavailable.</p>{{else}}<p>Select an issue.</p>{{end}}
+</aside></main>
+
+{{define "compatibility-status"}}
+<label>Status <select name="status" aria-label="Status" multiple size="5">
+<option value="0">All statuses</option>
+<option value="10">New</option>
+<option value="50">In progress</option>
+<option value="80">Resolved</option>
+<option value="90">Closed</option>
+</select></label>
+{{end}}
+
+{{define "compatibility-options"}}
+<details><summary>More filters</summary>
+<label>Category <input name="category_id" value="[any]"></label>
+<label>Severity <select name="severity" multiple size="4">
+<option value="0">All severities</option>
+<option value="10">Feature</option>
+<option value="20">Trivial</option>
+<option value="30">Text</option>
+<option value="40">Tweak</option>
+<option value="50">Minor</option>
+<option value="60">Major</option>
+<option value="70">Crash</option>
+<option value="80">Block</option>
+</select></label>
+<label>Sort by <select name="sort">
+<option value="last_updated">Last updated</option>
+<option value="date_submitted">Date submitted</option>
+<option value="id">Issue ID</option>
+<option value="priority">Priority</option>
+<option value="severity">Severity</option>
+<option value="status">Status</option>
+</select></label>
+<label>Sort direction <select name="dir">
+<option value="DESC">Descending</option>
+<option value="ASC">Ascending</option>
+</select></label>
+{{template "compatibility-highlight"}}
+</details>
+{{end}}
+
+{{define "compatibility-destination"}}
+<label>Destination <select name="destination">
+<option value="browse">Browse</option>
+<option value="print">Print</option>
+<option value="summary">Summary</option>
+</select></label>
+<fieldset>
+<legend>Change storage</legend>
+<label><input name="temporary" type="radio" value="false"> Working filter</label>
+<label><input name="temporary" type="radio" value="true"> Temporary filter</label>
+</fieldset>
+<label><input name="new" type="checkbox" value="1"> Create a new filter link</label>
+{{end}}
+
+{{define "compatibility-highlight"}}
+<label>Highlight recent changes <select name="highlight_changed">
+<option value="-1">Keep the current interval</option>
+<option value="0">Off</option>
+<option value="1">Last hour</option>
+<option value="6">Last 6 hours</option>
+<option value="24">Last 24 hours</option>
+</select></label>
+{{end}}

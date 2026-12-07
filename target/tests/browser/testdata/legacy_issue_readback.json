@@ -1,0 +1,13 @@
+{
+  "rendered": {
+    "visibility": "public",
+    "event": "New Issue",
+    "actor": "demo_reporter"
+  },
+  "stored_visibility": 10,
+  "stored_event": {
+    "type": 1,
+    "actor": "demo_reporter",
+    "reporter_attributed": true
+  }
+}

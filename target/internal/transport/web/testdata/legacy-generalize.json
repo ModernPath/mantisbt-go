@@ -1,0 +1,130 @@
+{
+  "after": {
+    "reset_fields": {
+      "build": [
+        "0"
+      ],
+      "category_id": [
+        "0"
+      ],
+      "custom_fields": {
+        "94101": [
+          "0"
+        ],
+        "94102": [
+          "0"
+        ]
+      },
+      "fixed_in_version": [
+        "0"
+      ],
+      "handler_id": [
+        0
+      ],
+      "monitor_user_id": [
+        0
+      ],
+      "note_user_id": [
+        0
+      ],
+      "priority": [
+        0
+      ],
+      "relationship_bug": 0,
+      "relationship_type": -1,
+      "reporter_id": [
+        0
+      ],
+      "target_version": [
+        "0"
+      ],
+      "version": [
+        "0"
+      ]
+    },
+    "visible_issue_ids": [
+      701,
+      703
+    ]
+  },
+  "all_other_stored_fields_unchanged": true,
+  "before": {
+    "reset_fields": {
+      "build": [
+        "Fixture build"
+      ],
+      "category_id": [
+        "Web application"
+      ],
+      "custom_fields": {
+        "94101": [
+          "Blue"
+        ],
+        "94102": [
+          "Alpha"
+        ]
+      },
+      "fixed_in_version": [
+        "Fixture fixed"
+      ],
+      "handler_id": [
+        3
+      ],
+      "monitor_user_id": [
+        3
+      ],
+      "note_user_id": [
+        3
+      ],
+      "priority": [
+        40
+      ],
+      "relationship_bug": 702,
+      "relationship_type": 1,
+      "reporter_id": [
+        3
+      ],
+      "target_version": [
+        "Fixture target"
+      ],
+      "version": [
+        "Fixture version"
+      ]
+    },
+    "visible_issue_ids": [
+      701
+    ]
+  },
+  "legacy_reference": "3c2f93d64fee9783154415b1aee99f733818601e",
+  "retained_fields": {
+    "dir": "ASC",
+    "hide_status": [
+      -2
+    ],
+    "os": [
+      "Fixture OS"
+    ],
+    "os_build": [
+      "Fixture kernel"
+    ],
+    "per_page": 18,
+    "platform": [
+      "Fixture platform"
+    ],
+    "project_id": [
+      1
+    ],
+    "resolution": [
+      10
+    ],
+    "search": "Quartz",
+    "severity": [
+      50
+    ],
+    "sort": "id",
+    "status": [
+      10
+    ]
+  },
+  "selected_project": 1
+}

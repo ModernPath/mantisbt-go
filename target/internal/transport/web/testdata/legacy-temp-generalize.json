@@ -1,0 +1,63 @@
+{
+  "generalize_reusing_key": {
+    "original_url_now": {
+      "date": {
+        "control": 0,
+        "end_timestamp": 0,
+        "start_timestamp": 0
+      },
+      "visible_issue_ids": [
+        701,
+        703
+      ]
+    },
+    "same_key": true
+  },
+  "generalize_with_new_key": {
+    "different_key": true,
+    "new_url": {
+      "date": {
+        "control": 0,
+        "end_timestamp": 0,
+        "start_timestamp": 0
+      },
+      "visible_issue_ids": [
+        701,
+        703
+      ]
+    },
+    "original_url_still": {
+      "date": {
+        "control": 2,
+        "end_timestamp": 1735775999,
+        "start_timestamp": 1735689600
+      },
+      "visible_issue_ids": [
+        701
+      ]
+    }
+  },
+  "legacy_reference": "3c2f93d64fee9783154415b1aee99f733818601e",
+  "selected_project": 1,
+  "temporary_date_filter": {
+    "date": {
+      "control": 2,
+      "end_timestamp": 1735775999,
+      "start_timestamp": 1735689600
+    },
+    "visible_issue_ids": [
+      701
+    ]
+  },
+  "working": {
+    "date": {
+      "control": 0,
+      "end_timestamp": 0,
+      "start_timestamp": 0
+    },
+    "visible_issue_ids": [
+      703
+    ]
+  },
+  "working_filter_bytes_unchanged": true
+}

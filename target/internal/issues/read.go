@@ -1,0 +1,67 @@
+package issues
+
+import (
+	"context"
+	"errors"
+)
+
+var (
+	ErrIssueUnavailable = errors.New("issue unavailable")
+	ErrIssueProjection  = errors.New("required issue projection missing")
+)
+
+type ReadMode uint8
+
+const (
+	ReadDetail ReadMode = iota
+	ReadList
+)
+
+type IssueProject struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+type HistoryEvent struct {
+	Type  string `json:"type"`
+	Actor string `json:"actor"`
+}
+
+type Details struct {
+	ID                    string         `json:"id"`
+	Project               IssueProject   `json:"project"`
+	Category              string         `json:"category"`
+	Reporter              string         `json:"reporter"`
+	Summary               string         `json:"summary"`
+	Description           string         `json:"description"`
+	StepsToReproduce      string         `json:"steps_to_reproduce"`
+	AdditionalInformation string         `json:"additional_information"`
+	Status                string         `json:"status"`
+	Resolution            string         `json:"resolution"`
+	Visibility            string         `json:"visibility"`
+	History               []HistoryEvent `json:"history"`
+}
+
+type ProfileReader interface {
+	Username(actorID string) (string, bool)
+}
+
+type DetailStore interface {
+	ReadIssue(ctx context.Context, actorID, issueID string) (Details, error)
+}
+
+type Reading struct {
+	store DetailStore
+}
+
+func NewReading(store DetailStore) *Reading {
+	return &Reading{store: store}
+}
+
+// GetIssue exposes the authorized durable projection to application adapters (SR-327-0).
+func (r *Reading) GetIssue(ctx context.Context, actorID, issueID string) (Details, error) {
+	if actorID == "" || !ValidID(issueID) {
+		return Details{}, ErrIssueUnavailable
+	}
+	return r.store.ReadIssue(ctx, actorID, issueID)
+}
