@@ -17,7 +17,7 @@ type SnapshotProjects interface {
 // QueueAccess connects Reporting to the same authorized Issues and Projects
 // readers used by their standalone routes.
 func QueueAccess(projectReader SnapshotProjects, issuesReader *issuepostgres.IssueReader) reportingpostgres.QueueAccess {
-	return reportingpostgres.QueueAccess{
+	access := reportingpostgres.QueueAccess{
 		Project: func(ctx context.Context, tx pgx.Tx, actor, scope string) (projects.Project, error) {
 			return projectReader.LookupIn(ctx, tx, actor, scope)
 		},
@@ -26,4 +26,8 @@ func QueueAccess(projectReader SnapshotProjects, issuesReader *issuepostgres.Iss
 		},
 		Details: issuesReader.ReadDetails,
 	}
+	if policies, ok := projectReader.(projects.IssueWritePolicies); ok {
+		access.IssueWritePolicy = policies.IssueWritePolicy
+	}
+	return access
 }
