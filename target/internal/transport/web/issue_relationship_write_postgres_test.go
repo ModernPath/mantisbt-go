@@ -100,4 +100,36 @@ func TestIssueRelationshipPostgresDirectionalWrite(t *testing.T) {
 		t.Fatalf("remove after sibling visibility withdrawal = %v", err)
 	}
 	assertActivity(8)
+
+	for _, refused := range []struct {
+		sibling string
+		kind    int
+		want    error
+	}{
+		{from, issues.RelationshipRelated, issues.ErrInvalidRelationship},
+		{"malformed", issues.RelationshipRelated, issues.ErrInvalidRelationship},
+		{to, issues.RelationshipDuplicateOf, issues.ErrInvalidRelationship},
+		{workspaceFixtureID(803), issues.RelationshipRelated, issues.ErrIssueUnavailable},
+	} {
+		if err := writer.PutIssueRelationship(ctx, firstActor, from, refused.sibling, refused.kind); !errors.Is(err, refused.want) {
+			t.Fatalf("refused link to %q kind %d = %v, want %v", refused.sibling, refused.kind, err, refused.want)
+		}
+	}
+	db.exec(t, `INSERT INTO project_members (project_id,actor_id,role_level) VALUES ($1,$2,10)`, otherPrivate, firstActor)
+	db.exec(t, `UPDATE project_members SET role_level=55 WHERE project_id=$1 AND actor_id=$2`, pilotProject, firstActor)
+	db.exec(t, `UPDATE issues SET status='resolved',legacy_status=80 WHERE id=$1`, from)
+	if err := writer.PutIssueRelationship(ctx, firstActor, from, to, issues.RelationshipParentOf); !errors.Is(err, issues.ErrRelationshipForbidden) {
+		t.Fatalf("reported relationship from read-only source = %v", err)
+	}
+	db.exec(t, `UPDATE issues SET status='new',legacy_status=10 WHERE id=$1`, from)
+	db.exec(t, `UPDATE issue_relationships SET relationship_type=0,version=2 WHERE id=$1`, id)
+	if err := writer.PutIssueRelationship(ctx, firstActor, from, to, issues.RelationshipRelated); !errors.Is(err, issues.ErrRelationshipForbidden) {
+		t.Fatalf("ordinary change replaced a duplicate marker: %v", err)
+	}
+	var remainingKind int
+	var remainingVersion int64
+	if err := db.admin.QueryRow(ctx, `SELECT relationship_type,version FROM issue_relationships WHERE id=$1`, id).Scan(&remainingKind, &remainingVersion); err != nil || remainingKind != 0 || remainingVersion != 2 {
+		t.Fatalf("refusals changed the only remaining edge = %d %d (%v)", remainingKind, remainingVersion, err)
+	}
+	assertActivity(8)
 }
