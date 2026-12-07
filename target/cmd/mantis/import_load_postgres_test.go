@@ -191,7 +191,11 @@ func TestLoadRefusesSecondConcurrentWriter(t *testing.T) {
 		}})
 		done <- err
 	}()
-	<-paused
+	select {
+	case <-paused:
+	case err := <-done:
+		t.Fatalf("SR-379 c:1d560463 the first load did not commit a batch and hold the lock: %v", err)
+	}
 	before := fixture.digests(t)
 	migrationRows := func() string {
 		var parts []string
