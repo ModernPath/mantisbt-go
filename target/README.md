@@ -23,16 +23,48 @@ Use disposable accounts with bcrypt cost 12. Generate the certificate and
 verification material outside the repository. The pilot stores sessions in
 memory and expires them after eight hours.
 
-For project selection and reporting, initialize a disposable PostgreSQL 16
-database with the SQL files in [migrations](migrations) in filename order.
-Use the migration role to load synthetic projects, memberships and categories,
-including an initial status, resolution and visibility for each reporting
-project. Set `MANTIS_PILOT_DATABASE_URL` to the runtime role's connection
-string. That role needs schema usage and table reads, inserts for
-`issues`, `issue_history` and `issue_submission_receipts`, and usage of the
-issue history identity sequence. For working filters, grant INSERT on
-`workspace_working_filters(actor_id, scope, filter)` and UPDATE on its
-`filter` column. Apply schema and fixture changes under a separate role.
+## Prepare a PostgreSQL-backed workspace
+
+Build the application once from this directory. The binary includes the
+ordered SQL migrations and records each committed version and checksum.
+Provision a PostgreSQL 16 database with one named application schema, a
+non-superuser migration login that owns the schema, and a separate runtime
+login. Supply the connection strings through your deployment environment.
+Both must set `search_path` to the same single schema named in
+`MANTIS_APPLICATION_SCHEMA`.
+
+```sh
+go build -o mantis ./cmd/mantis
+export MANTIS_APPLICATION_SCHEMA=mantis_app
+./mantis migrate plan
+./mantis migrate apply
+```
+
+Set `MANTIS_MIGRATION_DATABASE_URL` to the migration role connection before
+running those commands. `plan` is read-only. `apply` commits one packaged
+schema change and its ledger entry at a time. If a step fails, correct that
+step's cause and rerun `apply`. It resumes at the first uncommitted version.
+Use the same commands to upgrade a schema previously installed with the
+packaged runner. An existing populated schema without a migration ledger
+requires a separately reviewed reconciliation before this application can
+start against it.
+
+Under the migration role, load synthetic projects, memberships and categories
+for the disposable demo. Give the runtime login the application permissions
+directly. The baseline uses schema `USAGE`, table `SELECT`, issue and history
+inserts, submission-receipt inserts, usage of the history identity sequence,
+and `INSERT (actor_id, scope, filter)` plus `UPDATE (filter)` on
+`workspace_working_filters`. Keep schema ownership and `CREATE`, application
+object ownership, table `TRIGGER`, and migration-ledger write privileges with
+the migration side. The runtime login needs no role memberships.
+
+Set `MANTIS_PILOT_DATABASE_URL` to the runtime connection and launch the same
+binary with the HTTPS arguments shown above. The application checks the
+schema, packaged ledger and runtime privileges before binding HTTPS. Open
+`https://localhost:8443/` to enter the workspace. A signed-out browser follows
+the existing sign-in flow. The automated demo in `tests/run.sh --demo` provisions
+its own isolated database and applies the same packaged migrations.
+
 Seed a verified actor's base role or owning-project membership role for the
 compatibility policy. The defaults are Reporter (25) for persistent or saved
 filters, Developer (55) to read another user's private note, and Manager (70)

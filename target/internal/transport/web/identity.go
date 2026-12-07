@@ -66,6 +66,16 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	path := r.URL.EscapedPath()
 	switch path {
+	case "/":
+		if r.Method != http.MethodGet {
+			methodNotAllowed(w, "GET")
+			return
+		}
+		destination := signInPath
+		if _, signedIn := s.sessions.Actor(requestSession(r)); signedIn {
+			destination = workspacePath
+		}
+		http.Redirect(w, r, destination, http.StatusSeeOther)
 	case signInPath:
 		switch r.Method {
 		case http.MethodGet:

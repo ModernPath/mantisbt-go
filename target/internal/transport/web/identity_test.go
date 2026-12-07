@@ -26,6 +26,11 @@ var fixtureVerifier = sync.OnceValues(func() ([]byte, error) {
 
 func fixtureServer(t *testing.T) (*Server, *identity.Service) {
 	t.Helper()
+	return fixtureServerWithClock(t, func() time.Time { return time.Unix(1_800_000_000, 0) })
+}
+
+func fixtureServerWithClock(t *testing.T, now func() time.Time) (*Server, *identity.Service) {
+	t.Helper()
 	hash, err := fixtureVerifier()
 	if err != nil {
 		t.Fatal(err)
@@ -33,7 +38,7 @@ func fixtureServer(t *testing.T) (*Server, *identity.Service) {
 	sessions, err := identity.New([]identity.Account{
 		{ID: "actor-fixture-1", Username: "reporter", DisplayName: "Pilot Reporter", Verifier: string(hash), Enabled: true},
 		{ID: "actor-fixture-disabled", Username: "disabled", Verifier: string(hash)},
-	}, func() time.Time { return time.Unix(1_800_000_000, 0) })
+	}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,6 +71,50 @@ func expectResponse(t *testing.T, w *httptest.ResponseRecorder, status int, loca
 
 func credentials(username, password string) string {
 	return url.Values{"username": {username}, "password": {password}}.Encode()
+}
+
+// SR-332 criterion 44b3d4c0-6023-51c6-a8bc-6673de36b1c0, TestCase f33747ae-0cae-4c53-83d8-338504a3dc73.
+func TestRootRedirectUsesVerifiedSession(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	server, sessions := fixtureServerWithClock(t, func() time.Time { return now })
+	begin := func() string {
+		t.Helper()
+		token, accepted, err := sessions.Begin("reporter", testPassword, "")
+		if err != nil || !accepted {
+			t.Fatalf("start test session: accepted %t, error %v", accepted, err)
+		}
+		return token
+	}
+	expired := begin()
+	now = now.Add(9 * time.Hour)
+	current := begin()
+	revoked := begin()
+	sessions.End(revoked)
+
+	for _, tc := range []struct{ name, token, location string }{
+		{"current", current, workspacePath},
+		{"missing", "", signInPath},
+		{"invalid", "invalid-fixture-session", signInPath},
+		{"expired", expired, signInPath},
+		{"revoked", revoked, signInPath},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			response := visit(server, http.MethodGet, "/?next=https%3A%2F%2Fexample.invalid", "", tc.token, nil)
+			expectResponse(t, response, http.StatusSeeOther, tc.location)
+			if response.Header().Get("Cache-Control") != "no-store" || len(response.Result().Cookies()) != 0 {
+				t.Fatal("root must be non-cacheable and must not change the session cookie")
+			}
+		})
+	}
+	unsupported := visit(server, http.MethodPost, "/", "", current, nil)
+	expectResponse(t, unsupported, http.StatusMethodNotAllowed, "")
+	if unsupported.Header().Get("Allow") != "GET" {
+		t.Fatalf("got Allow %q, want GET", unsupported.Header().Get("Allow"))
+	}
+	wrongHost := visit(server, http.MethodGet, "/", "", current, func(r *http.Request) { r.Host = "other.test" })
+	expectResponse(t, wrongHost, http.StatusBadRequest, "")
+	plaintext := visit(server, http.MethodGet, "/", "", current, func(r *http.Request) { r.TLS = nil })
+	expectResponse(t, plaintext, http.StatusBadRequest, "")
 }
 
 // UR-266-0 criterion 8b6b42bd-96d2-44ee-89fc-4b12d3696c18; TestCase db8e1070-6eb4-4448-8261-7768d7be7126.

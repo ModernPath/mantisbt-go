@@ -9,7 +9,7 @@ import socket
 import subprocess
 import tempfile
 import time
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import parse_qs, urlsplit, urlunsplit
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -48,13 +48,29 @@ def database_fixture(dsn):
 
     schema = "browser_pilot_" + secrets.token_hex(8)
     role = schema + "_app"
-    psql(dsn, f"BEGIN; CREATE ROLE {role} LOGIN; CREATE SCHEMA {schema}; COMMIT;")
+    migrator = schema + "_migrator"
+    psql(dsn, f"BEGIN; CREATE ROLE {role} LOGIN; CREATE ROLE {migrator} LOGIN; "
+              f"CREATE SCHEMA {schema} AUTHORIZATION {migrator}; COMMIT;")
+    parsed = urlsplit(dsn)
+    migration_dsn = urlunsplit(parsed._replace(
+        netloc=f"{migrator}@{parsed.hostname}:{parsed.port}",
+        query=f"sslmode=disable&search_path={schema}",
+    ))
     try:
-        migrations = "\n".join(path.read_text() for path in sorted((TARGET / "migrations").glob("*.sql")))
+        with tempfile.TemporaryDirectory(prefix="mantis-browser-migrate-") as directory:
+            binary = build_application(Path(directory))
+            subprocess.run(
+                [binary, "migrate", "apply"],
+                env=dict(os.environ, MANTIS_MIGRATION_DATABASE_URL=migration_dsn,
+                         MANTIS_APPLICATION_SCHEMA=schema),
+                check=True,
+                timeout=60,
+                stdout=subprocess.DEVNULL,
+            )
         psql(
-            dsn,
-            f"SET search_path TO {schema};\n{migrations}\n"
+            urlunsplit(urlsplit(migration_dsn)._replace(query="sslmode=disable")),
             f"""
+            SET search_path TO {schema};
             GRANT USAGE ON SCHEMA {schema} TO {role};
             GRANT SELECT ON ALL TABLES IN SCHEMA {schema} TO {role};
             GRANT INSERT ON issues, issue_history, issue_submission_receipts TO {role};
@@ -71,22 +87,26 @@ def database_fixture(dsn):
             VALUES ('{CATEGORY}', '{PUBLIC_PROJECT}', 'General', true, NULL);
             """,
         )
-        parsed = urlsplit(dsn)
         app_dsn = urlunsplit(parsed._replace(
             netloc=f"{role}@{parsed.hostname}:{parsed.port}",
             query=f"sslmode=disable&search_path={schema}",
         ))
         yield schema, app_dsn
     finally:
-        psql(dsn, f"DROP SCHEMA {schema} CASCADE; DROP ROLE {role};")
+        psql(dsn, f"DROP SCHEMA {schema} CASCADE; DROP ROLE {role}; DROP ROLE {migrator};")
+
+
+def build_application(directory):
+    binary = directory / "mantis"
+    subprocess.run(["go", "build", "-o", binary, "./cmd/mantis"], cwd=TARGET, check=True, timeout=120)
+    return binary
 
 
 def prepare_server(directory, password):
-    binary = directory / "mantis"
+    binary = build_application(directory)
     accounts = directory / "accounts.json"
     cert = directory / "localhost.crt"
     key = directory / "localhost.key"
-    subprocess.run(["go", "build", "-o", binary, "./cmd/mantis"], cwd=TARGET, check=True, timeout=120)
     with accounts.open("w") as output:
         subprocess.run(
             ["go", "run", "./tests/browser/testdata/account.go"],
@@ -116,13 +136,15 @@ def running_server(directory, password, app_dsn):
         reservation.bind(("127.0.0.1", 0))
         port = reservation.getsockname()[1]
     authority = f"127.0.0.1:{port}"
+    schema, = parse_qs(urlsplit(app_dsn).query)["search_path"]
     with (directory / "server.log").open("w+") as log:
         proc = subprocess.Popen(
             [
                 binary, "-listen", authority, "-authority", authority,
                 "-tls-cert", cert, "-tls-key", key, "-accounts", accounts,
             ],
-            env=dict(os.environ, MANTIS_PILOT_DATABASE_URL=app_dsn),
+            env=dict(os.environ, MANTIS_PILOT_DATABASE_URL=app_dsn,
+                     MANTIS_APPLICATION_SCHEMA=schema),
             stdout=log,
             stderr=log,
         )
