@@ -39,23 +39,24 @@ type AttachmentSummary struct {
 }
 
 type Details struct {
-	ID                    string              `json:"id"`
-	Project               IssueProject        `json:"project"`
-	Category              string              `json:"category"`
-	Reporter              string              `json:"reporter"`
-	Summary               string              `json:"summary"`
-	Description           string              `json:"description"`
-	StepsToReproduce      string              `json:"steps_to_reproduce"`
-	AdditionalInformation string              `json:"additional_information"`
-	Status                string              `json:"status"`
-	Resolution            string              `json:"resolution"`
-	Visibility            string              `json:"visibility"`
-	History               []HistoryEvent      `json:"history"`
-	Attachments           []AttachmentSummary `json:"attachments,omitempty"`
-	Notes                 []Note              `json:"-"`
-	CanCreateNote         bool                `json:"-"`
-	CanCreatePrivateNote  bool                `json:"-"`
-	Edit                  *IssueEditControls  `json:"-"`
+	ID                    string                  `json:"id"`
+	Project               IssueProject            `json:"project"`
+	Category              string                  `json:"category"`
+	Reporter              string                  `json:"reporter"`
+	Summary               string                  `json:"summary"`
+	Description           string                  `json:"description"`
+	StepsToReproduce      string                  `json:"steps_to_reproduce"`
+	AdditionalInformation string                  `json:"additional_information"`
+	Status                string                  `json:"status"`
+	Resolution            string                  `json:"resolution"`
+	Visibility            string                  `json:"visibility"`
+	History               []HistoryEvent          `json:"history"`
+	Attachments           []AttachmentSummary     `json:"attachments,omitempty"`
+	Notes                 []Note                  `json:"-"`
+	CanCreateNote         bool                    `json:"-"`
+	CanCreatePrivateNote  bool                    `json:"-"`
+	Edit                  *IssueEditControls      `json:"-"`
+	Lifecycle             *IssueLifecycleControls `json:"-"`
 }
 
 type ProfileReader interface {

@@ -77,6 +77,9 @@ func main() {
 		if err := handler.AttachIssueEditing(issueReader); err != nil {
 			log.Fatal("could not initialize issue editing")
 		}
+		if err := handler.AttachIssueLifecycle(issueReader); err != nil {
+			log.Fatal("could not initialize issue lifecycle changes")
+		}
 		handler.AttachAttachmentReader(issueReader)
 		if err := handler.AttachAttachmentUpload(issueReader); err != nil {
 			log.Fatal("could not initialize issue attachment upload")

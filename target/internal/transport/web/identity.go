@@ -46,6 +46,7 @@ type Server struct {
 	compatibilityFilters *compatibilityEndpoints
 	navigation           issueNavigation
 	issueDetails         IssueDetailsReader
+	issueLifecycle       *issueLifecycleHandler
 	issueEdit            *issueEditHandler
 	attachmentReader     issues.AttachmentReader
 	attachmentUpload     *attachmentUploadHandler
@@ -99,6 +100,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if rawID, found := issueHandlerSegment(r.RequestURI); found {
 		s.issueHandlers(w, r, rawID)
+		return
+	}
+	if issue, found := issueLifecycleSegment(r.RequestURI); found {
+		s.changeIssueLifecycle(w, r, issue)
 		return
 	}
 	if rawID, found := issueDetailSegment(r.RequestURI); found {

@@ -85,6 +85,7 @@ def read_results(scratch):
         ["tests/browser/issue_assignment_replay.py"],
         ["tests/browser/issue_assignment_replay.py", "--break-expectation", "visible-handler"],
         ["tests/browser/issue_assignment_replay.py", "--split-threshold"],
+        ["tests/browser/issue_status_journey.py"],
     ):
         if sum(command["argv"] == required for command in browser) != 1:
             raise RuntimeError(f"Expected one successful runner receipt for {required!r}.")
