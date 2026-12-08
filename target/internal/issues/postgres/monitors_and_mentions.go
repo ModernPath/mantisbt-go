@@ -10,13 +10,19 @@ import (
 )
 
 type monitorPolicy struct {
-	monitor, manage, list projects.Role
+	monitor, manage, add, remove, list projects.Role
 }
 
 func (r *IssueReader) readMonitorPolicy(ctx context.Context, tx pgx.Tx, projectID string) (monitorPolicy, error) {
-	p := monitorPolicy{monitor: projects.Reporter, manage: projects.Developer, list: projects.Developer}
-	err := tx.QueryRow(ctx, `SELECT monitor_threshold, manage_monitors_threshold, list_monitors_threshold
-		FROM issue_monitor_policies WHERE project_id=$1::uuid`, projectID).Scan(&p.monitor, &p.manage, &p.list)
+	p := monitorPolicy{
+		monitor: projects.Reporter,
+		manage:  projects.Developer,
+		add:     projects.Developer,
+		remove:  projects.Developer,
+		list:    projects.Developer,
+	}
+	err := tx.QueryRow(ctx, `SELECT monitor_threshold, manage_monitors_threshold, add_monitors_threshold, remove_monitors_threshold, list_monitors_threshold
+		FROM issue_monitor_policies WHERE project_id=$1::uuid`, projectID).Scan(&p.monitor, &p.manage, &p.add, &p.remove, &p.list)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return p, nil
 	}
@@ -40,7 +46,7 @@ func (r *IssueReader) StartMonitoring(ctx context.Context, actor, targetActor, i
 	if err != nil {
 		return err
 	}
-	if state.role == nil || (actor == targetActor && *state.role < pol.monitor) || (actor != targetActor && *state.role < pol.manage) {
+	if state.role == nil || (actor == targetActor && *state.role < pol.monitor) || (actor != targetActor && *state.role < pol.add) {
 		return issues.ErrMonitorForbidden
 	}
 	if _, ok := r.profiles.Username(targetActor); !ok {
@@ -66,6 +72,9 @@ func (r *IssueReader) StartMonitoring(ctx context.Context, actor, targetActor, i
 		if _, err := tx.Exec(ctx, `INSERT INTO issue_history (issue_id, actor_id, event_type) VALUES ($1::uuid, $2, 'monitor_added')`, issueID, actor); err != nil {
 			return err
 		}
+		if _, err := tx.Exec(ctx, `INSERT INTO issue_monitor_events (issue_id, actor_id, target_actor_id, action) VALUES ($1::uuid, $2, $3, 'added')`, issueID, actor, targetActor); err != nil {
+			return err
+		}
 	}
 	return tx.Commit(ctx)
 }
@@ -87,7 +96,7 @@ func (r *IssueReader) StopMonitoring(ctx context.Context, actor, targetActor, is
 	if err != nil {
 		return err
 	}
-	if state.role == nil || (actor == targetActor && *state.role < pol.monitor) || (actor != targetActor && *state.role < pol.manage) {
+	if state.role == nil || (actor == targetActor && *state.role < pol.monitor) || (actor != targetActor && *state.role < pol.remove) {
 		return issues.ErrMonitorForbidden
 	}
 	tag, err := tx.Exec(ctx, `DELETE FROM issue_monitors WHERE issue_id=$1::uuid AND actor_id=$2`, issueID, targetActor)
@@ -96,6 +105,9 @@ func (r *IssueReader) StopMonitoring(ctx context.Context, actor, targetActor, is
 	}
 	if tag.RowsAffected() > 0 {
 		if _, err := tx.Exec(ctx, `INSERT INTO issue_history (issue_id, actor_id, event_type) VALUES ($1::uuid, $2, 'monitor_removed')`, issueID, actor); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO issue_monitor_events (issue_id, actor_id, target_actor_id, action) VALUES ($1::uuid, $2, $3, 'removed')`, issueID, actor, targetActor); err != nil {
 			return err
 		}
 	}

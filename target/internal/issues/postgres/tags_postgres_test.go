@@ -105,3 +105,133 @@ func TestIssueTagsLifecycleAndDictionaryPostgres(t *testing.T) {
 		t.Fatalf("RetireTag by bob: %v", err)
 	}
 }
+
+func TestIssueTagsDetachUpdateRetireAndCapPostgres(t *testing.T) {
+	pool := dependencyTestPool(t)
+	ctx := context.Background()
+
+	const (
+		projID     = "94820000-0000-4000-8000-000000000001"
+		catID      = "94820000-0000-4000-8000-000000000002"
+		issOpen    = "94820000-0000-4000-8000-000000000003"
+		issClosed  = "94820000-0000-4000-8000-000000000004"
+		unlinkedID = "94820000-0000-4000-8000-000000000099"
+	)
+
+	for _, stmt := range []string{
+		`INSERT INTO projects (id, name, enabled, is_public) VALUES ('` + projID + `', 'TagRules', true, true)`,
+		`INSERT INTO project_categories (id, project_id, name, enabled) VALUES ('` + catID + `', '` + projID + `', 'C1', true)`,
+		`INSERT INTO project_members (project_id, actor_id, role_level) VALUES
+			('` + projID + `', 'viewer', 10),
+			('` + projID + `', 'alice', 25),
+			('` + projID + `', 'bob', 70)`,
+		`INSERT INTO issues (id, project_id, category_id, reporter_id, summary, description, steps, additional_information, status, resolution, visibility) VALUES
+			('` + issOpen + `', '` + projID + `', '` + catID + `', 'alice', 'OpenIss', 'd', '', '', 'new', 'open', 'public'),
+			('` + issClosed + `', '` + projID + `', '` + catID + `', 'alice', 'ClosedIss', 'd', '', '', 'closed', 'fixed', 'public')`,
+	} {
+		if _, err := pool.Exec(ctx, stmt); err != nil {
+			t.Fatalf("seed tag rules: %v", err)
+		}
+	}
+
+	reader := NewIssueReader(pool, projectstore.New(pool), tagTestProfiles{
+		"viewer": "viewer",
+		"alice":  "alice",
+		"bob":    "bob",
+	})
+
+	// 1. Tag creator CanDetach parity + DetachIssueTag idempotent absent link vs unauthorized.
+	creatorTag, err := reader.CreateTag(ctx, "alice", "CreatorOwned", "init")
+	if err != nil {
+		t.Fatalf("CreateTag: %v", err)
+	}
+	if _, err := reader.AttachIssueTags(ctx, "bob", issOpen, []string{creatorTag.Name}); err != nil {
+		t.Fatalf("AttachIssueTags by bob: %v", err)
+	}
+	listForAlice, err := reader.ListIssueTags(ctx, "alice", issOpen)
+	if err != nil || len(listForAlice) != 1 || !listForAlice[0].CanDetach {
+		t.Fatalf("expected CanDetach=true for tag creator alice: %+v err=%v", listForAlice, err)
+	}
+	if err := reader.DetachIssueTag(ctx, "alice", issOpen, creatorTag.ID); err != nil {
+		t.Fatalf("DetachIssueTag by tag creator alice: %v", err)
+	}
+	// Absent link is an idempotent no-op for authorized actor, but ErrTagForbidden for viewer.
+	if err := reader.DetachIssueTag(ctx, "alice", issOpen, unlinkedID); err != nil {
+		t.Fatalf("expected idempotent no-op for absent link, got %v", err)
+	}
+	if err := reader.DetachIssueTag(ctx, "viewer", issOpen, unlinkedID); !errors.Is(err, issues.ErrTagForbidden) {
+		t.Fatalf("expected ErrTagForbidden for viewer on absent link, got %v", err)
+	}
+
+	// 2. ReconcileIssueTags accepts UUID of an active tag_definitions row.
+	if _, err := reader.ReconcileIssueTags(ctx, "bob", issOpen, []string{creatorTag.ID}); err != nil {
+		t.Fatalf("ReconcileIssueTags by UUID: %v", err)
+	}
+
+	// 3. UpdateTag: description-only emits no history; semantic rename emits tag_renamed.
+	if _, err := reader.UpdateTag(ctx, "alice", creatorTag.ID, "CreatorOwned", "updated desc"); err != nil {
+		t.Fatalf("UpdateTag description-only: %v", err)
+	}
+	var renameCount int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM issue_history WHERE issue_id=$1::uuid AND event_type='tag_renamed'`, issOpen).Scan(&renameCount); err != nil {
+		t.Fatalf("query tag_renamed count: %v", err)
+	}
+	if renameCount != 0 {
+		t.Fatalf("expected 0 tag_renamed events for description-only update, got %d", renameCount)
+	}
+	if _, err := reader.UpdateTag(ctx, "alice", creatorTag.ID, "RenamedTag", "updated desc"); err != nil {
+		t.Fatalf("UpdateTag semantic rename: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM issue_history WHERE issue_id=$1::uuid AND event_type='tag_renamed'`, issOpen).Scan(&renameCount); err != nil {
+		t.Fatalf("query tag_renamed count after rename: %v", err)
+	}
+	if renameCount != 1 {
+		t.Fatalf("expected 1 tag_renamed event after semantic rename, got %d", renameCount)
+	}
+
+	// 4. RetireTag bumps write_revision and emits tag_detached.
+	var revBefore int
+	if err := pool.QueryRow(ctx, `SELECT write_revision FROM issues WHERE id=$1::uuid`, issOpen).Scan(&revBefore); err != nil {
+		t.Fatalf("read write_revision before retire: %v", err)
+	}
+	if err := reader.RetireTag(ctx, "bob", creatorTag.ID); err != nil {
+		t.Fatalf("RetireTag: %v", err)
+	}
+	var revAfter, detachCount int
+	if err := pool.QueryRow(ctx, `SELECT write_revision FROM issues WHERE id=$1::uuid`, issOpen).Scan(&revAfter); err != nil {
+		t.Fatalf("read write_revision after retire: %v", err)
+	}
+	if revAfter != revBefore+1 {
+		t.Fatalf("expected write_revision %d after RetireTag, got %d", revBefore+1, revAfter)
+	}
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM issue_history WHERE issue_id=$1::uuid AND event_type='tag_detached' AND actor_id='bob'`, issOpen).Scan(&detachCount); err != nil {
+		t.Fatalf("query tag_detached count: %v", err)
+	}
+	if detachCount != 1 {
+		t.Fatalf("expected 1 tag_detached event after RetireTag, got %d", detachCount)
+	}
+
+	// 5. RetireTag blocked on closed issue.
+	closedTag, err := reader.CreateTag(ctx, "bob", "ClosedTag", "")
+	if err != nil {
+		t.Fatalf("CreateTag closedTag: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO issue_tag_associations (issue_id, tag_id, attached_by) VALUES ($1::uuid, $2::uuid, 'bob')`, issClosed, closedTag.ID); err != nil {
+		t.Fatalf("seed closed issue tag association: %v", err)
+	}
+	if err := reader.RetireTag(ctx, "bob", closedTag.ID); !errors.Is(err, issues.ErrTagForbidden) {
+		t.Fatalf("expected ErrTagForbidden when retiring tag on closed issue, got %v", err)
+	}
+
+	// 6. 256-tag cap enforced on AttachIssueTags and ReconcileIssueTags.
+	tooMany := make([]string, 257)
+	for i := range tooMany {
+		tooMany[i] = "cap-tag"
+	}
+	if _, err := reader.AttachIssueTags(ctx, "bob", issOpen, tooMany); !errors.Is(err, issues.ErrInvalidTagName) {
+		t.Fatalf("expected ErrInvalidTagName for >256 tags in AttachIssueTags, got %v", err)
+	}
+	if _, err := reader.ReconcileIssueTags(ctx, "bob", issOpen, tooMany); !errors.Is(err, issues.ErrInvalidTagName) {
+		t.Fatalf("expected ErrInvalidTagName for >256 tags in ReconcileIssueTags, got %v", err)
+	}
+}

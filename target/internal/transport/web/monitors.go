@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"mantisbtmodern.local/pilot/internal/issues"
@@ -59,6 +60,14 @@ func (s *Server) handleMonitorRoute(w http.ResponseWriter, r *http.Request) bool
 		if r.Header.Get("Origin") != s.origin {
 			http.Error(w, "Invalid origin.", http.StatusForbidden)
 			return true
+		}
+		if isAPIMonitor {
+			unescaped, err := url.PathUnescape(targetFromPath)
+			if err != nil || unescaped == "" || strings.Contains(unescaped, "/") {
+				http.Error(w, "Invalid monitor target.", http.StatusBadRequest)
+				return true
+			}
+			targetFromPath = unescaped
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 		var body struct {

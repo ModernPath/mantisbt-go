@@ -19,8 +19,10 @@ func TestIssueRevisionsAndFormattingPostgres(t *testing.T) {
 		projID  = "94700000-0000-4000-8000-000000000001"
 		catID   = "94700000-0000-4000-8000-000000000002"
 		issID   = "94700000-0000-4000-8000-000000000003"
-		notePub = "94700000-0000-4000-8000-000000000004"
-		notePrv = "94700000-0000-4000-8000-000000000005"
+		notePub     = "94700000-0000-4000-8000-000000000004"
+		notePrv     = "94700000-0000-4000-8000-000000000005"
+		noteByBob   = "94700000-0000-4000-8000-000000000006"
+		noteRetired = "94700000-0000-4000-8000-000000000007"
 	)
 
 	for _, stmt := range []string{
@@ -30,9 +32,14 @@ func TestIssueRevisionsAndFormattingPostgres(t *testing.T) {
 		`INSERT INTO project_formatting_policies (project_id, format_profile, markdown_enabled, autolink_urls, autolink_issues, revision_view_threshold) VALUES ('` + projID + `', 'markdown', true, true, true, 55)`,
 		`INSERT INTO issues (id, project_id, category_id, reporter_id, summary, description, steps, additional_information, status, resolution, visibility) VALUES
 			('` + issID + `', '` + projID + `', '` + catID + `', 'alice', 'Iss947', 'desc-54', '', '', 'new', 'open', 'public')`,
-		`INSERT INTO issue_notes (id, issue_id, author_id, note, visibility) VALUES
-			('` + notePub + `', '` + issID + `', 'alice', 'note-54', 'public'),
-			('` + notePrv + `', '` + issID + `', 'bob', 'priv-note', 'private')`,
+		`INSERT INTO issue_notes (id, issue_id, author_id, note, visibility, retired_at) VALUES
+			('` + notePub + `', '` + issID + `', 'alice', 'note-54', 'public', NULL),
+			('` + notePrv + `', '` + issID + `', 'bob', 'priv-note', 'private', NULL),
+			('` + noteByBob + `', '` + issID + `', 'bob', 'bob-note', 'public', NULL),
+			('` + noteRetired + `', '` + issID + `', 'bob', '', 'public', current_timestamp)`,
+		`INSERT INTO issue_note_revisions (issue_id, note_id, version, actor_id, previous_body, body, created_at) VALUES
+			('` + issID + `', '` + noteByBob + `', 2, 'bob', 'bob-1', 'bob-note', current_timestamp),
+			('` + issID + `', '` + noteRetired + `', 2, 'bob', 'ret-1', 'retired-note', current_timestamp)`,
 	} {
 		if _, err := pool.Exec(ctx, stmt); err != nil {
 			t.Fatalf("seed 947: %v", err)
@@ -94,10 +101,26 @@ func TestIssueRevisionsAndFormattingPostgres(t *testing.T) {
 	if _, err := reader.ListNoteRevisions(ctx, "alice", issID, notePrv, 0, 25); !errors.Is(err, issues.ErrIssueUnavailable) {
 		t.Fatalf("expected ErrIssueUnavailable for private note, got %v", err)
 	}
+	// Note author vs issue reporter threshold: alice is issue reporter (role 25 < 55) so she can read her own notePub,
+	// but is forbidden from reading bob's noteByBob.
+	if _, err := reader.ListNoteRevisions(ctx, "alice", issID, notePub, 0, 25); err != nil {
+		t.Fatalf("expected note author alice to read notePub, got %v", err)
+	}
+	if _, err := reader.ListNoteRevisions(ctx, "alice", issID, noteByBob, 0, 25); !errors.Is(err, issues.ErrRevisionForbidden) {
+		t.Fatalf("expected ErrRevisionForbidden for issue reporter alice on bob's note, got %v", err)
+	}
+	// Retired note exclusion: both Go reader and SQL read_note_revisions exclude retired notes.
+	if _, err := reader.ListNoteRevisions(ctx, "bob", issID, noteRetired, 0, 25); !errors.Is(err, issues.ErrIssueUnavailable) {
+		t.Fatalf("expected ErrIssueUnavailable for retired note, got %v", err)
+	}
+	var retiredSQLCount int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM read_note_revisions($1::uuid, $2::uuid, 0, 25)`, issID, noteRetired).Scan(&retiredSQLCount); err != nil || retiredSQLCount != 0 {
+		t.Fatalf("expected 0 SQL rows for retired note, got %d (err=%v)", retiredSQLCount, err)
+	}
 
 	// 3. Formatting: 8 combinations + XSS & hidden issue safety.
 	canRead := func(id int) bool { return id == 42 }
-	sample := "# Title\n<script>alert(1)</script> [bad](javascript:alert(1)) https://example.com #42 #99"
+	sample := "# Title\n<script>alert(1)</script> [bad](javascript:alert(1)) https://example.com user@example.com #42 #99\n`https://code.example #42 user@code.example`\n\n| Col A | Col B |\n| --- | --- |\n| val 1 | val 2 |"
 	for _, md := range []bool{false, true} {
 		for _, urls := range []bool{false, true} {
 			for _, iss := range []bool{false, true} {
@@ -112,8 +135,22 @@ func TestIssueRevisionsAndFormattingPostgres(t *testing.T) {
 				if iss && !strings.Contains(out, `<a href="/workspace/issues/42">#42</a>`) {
 					t.Fatalf("authorized #42 not linked: %s", out)
 				}
-				if md && !strings.Contains(out, "<h1>Title</h1>") {
-					t.Fatalf("markdown heading missing: %s", out)
+				if urls && !strings.Contains(out, `<a href="mailto:user@example.com">user@example.com</a>`) {
+					t.Fatalf("email autolink missing for (%v,%v,%v): %s", md, urls, iss, out)
+				}
+				if strings.Contains(out, "code.example</a>") || strings.Contains(out, `href="/workspace/issues/42">#42</a></code>`) {
+					t.Fatalf("code span was not protected for (%v,%v,%v): %s", md, urls, iss, out)
+				}
+				if md {
+					if !strings.Contains(out, "<h1>Title</h1>") {
+						t.Fatalf("markdown heading missing: %s", out)
+					}
+					if !strings.Contains(out, "<code>https://code.example #42 user@code.example</code>") {
+						t.Fatalf("markdown code span missing: %s", out)
+					}
+					if !strings.Contains(out, `<table class="table table-nonfluid"><thead><tr><th>Col A</th><th>Col B</th></tr></thead><tbody><tr><td>val 1</td><td>val 2</td></tr></tbody></table>`) {
+						t.Fatalf("markdown table missing: %s", out)
+					}
 				}
 			}
 		}

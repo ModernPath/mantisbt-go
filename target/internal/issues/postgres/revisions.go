@@ -12,9 +12,9 @@ import (
 
 func (r *IssueReader) readFormattingPolicyTx(ctx context.Context, tx pgx.Tx, projectID string) (issues.FormattingProfile, error) {
 	prof := issues.DefaultFormattingProfile()
-	err := tx.QueryRow(ctx, `SELECT format_profile, markdown_enabled, autolink_urls, autolink_issues, revision_view_threshold
+	err := tx.QueryRow(ctx, `SELECT format_profile, markdown_enabled, autolink_urls, autolink_issues, date_format, revision_view_threshold
 		FROM project_formatting_policies WHERE project_id=$1::uuid`, projectID).Scan(
-		&prof.FormatProfile, &prof.MarkdownEnabled, &prof.AutolinkURLs, &prof.AutolinkIssues, &prof.RevisionViewThreshold)
+		&prof.FormatProfile, &prof.MarkdownEnabled, &prof.AutolinkURLs, &prof.AutolinkIssues, &prof.DateFormat, &prof.RevisionViewThreshold)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return prof, nil
 	}

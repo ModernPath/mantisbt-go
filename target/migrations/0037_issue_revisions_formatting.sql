@@ -4,6 +4,7 @@ CREATE TABLE project_formatting_policies (
     markdown_enabled boolean NOT NULL DEFAULT false,
     autolink_urls boolean NOT NULL DEFAULT true,
     autolink_issues boolean NOT NULL DEFAULT true,
+    date_format text NOT NULL DEFAULT 'Y-m-d H:i',
     revision_view_threshold smallint NOT NULL DEFAULT 55 CHECK (revision_view_threshold IN (10,25,40,55,70))
 );
 
@@ -39,6 +40,7 @@ BEGIN
     RETURN QUERY
     SELECT r.version, r.actor_id, r.previous_body, r.body, r.created_at
     FROM issue_note_revisions r
+    JOIN issue_notes n ON n.issue_id = r.issue_id AND n.id = r.note_id AND n.retired_at IS NULL
     WHERE r.issue_id = p_issue_id
       AND r.note_id = p_note_id
       AND (p_before_version <= 0 OR r.version < p_before_version)

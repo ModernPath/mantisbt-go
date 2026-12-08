@@ -10,17 +10,26 @@ import (
 	"mantisbtmodern.local/pilot/internal/issues"
 )
 
-type stubMonitorStore struct{}
+type stubMonitorStore struct {
+	lastTarget string
+}
 
-func (stubMonitorStore) StartMonitoring(context.Context, string, string, string) error { return nil }
-func (stubMonitorStore) StopMonitoring(context.Context, string, string, string) error  { return nil }
-func (stubMonitorStore) ListMonitors(context.Context, string, string) ([]issues.IssueMonitor, error) {
+func (s *stubMonitorStore) StartMonitoring(_ context.Context, _, targetActor, _ string) error {
+	s.lastTarget = targetActor
+	return nil
+}
+func (s *stubMonitorStore) StopMonitoring(_ context.Context, _, targetActor, _ string) error {
+	s.lastTarget = targetActor
+	return nil
+}
+func (s *stubMonitorStore) ListMonitors(context.Context, string, string) ([]issues.IssueMonitor, error) {
 	return []issues.IssueMonitor{}, nil
 }
 
 func TestWebMonitorsOriginAndPayload(t *testing.T) {
 	srv, tok := newUnitWebServer(t)
-	srv.AttachMonitors(stubMonitorStore{})
+	store := &stubMonitorStore{}
+	srv.AttachMonitors(store)
 
 	req := httptest.NewRequest(http.MethodPut, testOrigin+"/workspace/api/issues/22222222-2222-4222-8222-222222222222/monitors/bob", bytes.NewBufferString(`{bad`))
 	req.AddCookie(&http.Cookie{Name: sessionCookie, Value: tok})
@@ -36,5 +45,28 @@ func TestWebMonitorsOriginAndPayload(t *testing.T) {
 	rec2 := httptest.NewRecorder()
 	if !srv.handleMonitorRoute(rec2, req2) || rec2.Code != http.StatusNoContent {
 		t.Fatalf("DELETE monitor status = %d, want 204", rec2.Code)
+	}
+
+	// URL-escaped target path is unescaped before passing to MonitorStore.
+	req3 := httptest.NewRequest(http.MethodPut, testOrigin+"/workspace/api/issues/22222222-2222-4222-8222-222222222222/monitors/alice%40example.com", nil)
+	req3.AddCookie(&http.Cookie{Name: sessionCookie, Value: tok})
+	req3.Header.Set("Origin", testOrigin)
+	rec3 := httptest.NewRecorder()
+	if !srv.handleMonitorRoute(rec3, req3) || rec3.Code != http.StatusNoContent {
+		t.Fatalf("escaped target PUT status = %d, want 204", rec3.Code)
+	}
+	if store.lastTarget != "alice@example.com" {
+		t.Fatalf("unescaped target = %q, want %q", store.lastTarget, "alice@example.com")
+	}
+
+	// Empty and '/' containing target paths are rejected with 400.
+	for _, badTarget := range []string{"", "alice/bob", "alice%2Fbob"} {
+		badReq := httptest.NewRequest(http.MethodPut, testOrigin+"/workspace/api/issues/22222222-2222-4222-8222-222222222222/monitors/"+badTarget, nil)
+		badReq.AddCookie(&http.Cookie{Name: sessionCookie, Value: tok})
+		badReq.Header.Set("Origin", testOrigin)
+		badRec := httptest.NewRecorder()
+		if !srv.handleMonitorRoute(badRec, badReq) || badRec.Code != http.StatusBadRequest {
+			t.Fatalf("bad target %q status = %d, want 400", badTarget, badRec.Code)
+		}
 	}
 }

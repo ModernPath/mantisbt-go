@@ -48,4 +48,20 @@ func TestNativeIssueTagsReconcileAndCatalog(t *testing.T) {
 	if wCat.Code != http.StatusOK || !strings.Contains(wCat.Body.String(), `"alpha"`) {
 		t.Fatalf("GET tags: %d %s", wCat.Code, wCat.Body.String())
 	}
+
+	// GET /api/v1/tags requires issue-read scope when operations are restricted.
+	noReadTok := issueTestToken(t, f, ownerID, []string{projID}, []string{"issue-report"})
+	wNoRead := httptest.NewRecorder()
+	f.handler.ServeHTTP(wNoRead, nativeIssueReq(http.MethodGet, "/api/v1/tags?q=alp", noReadTok, "", nil))
+	if wNoRead.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for GET /api/v1/tags without issue-read scope, got %d %s", wNoRead.Code, wNoRead.Body.String())
+	}
+
+	// 256-tag cap returns 422 validation_failed on PUT /api/v1/issues/{id}/tags.
+	capTags := strings.Repeat(`"t",`, 256) + `"t"`
+	wCap := httptest.NewRecorder()
+	f.handler.ServeHTTP(wCap, nativeIssueReq(http.MethodPut, "/api/v1/issues/"+issueID+"/tags", tok, `{"tags":[`+capTags+`]}`, nil))
+	if wCap.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("expected 422 for >256 tags, got %d %s", wCap.Code, wCap.Body.String())
+	}
 }

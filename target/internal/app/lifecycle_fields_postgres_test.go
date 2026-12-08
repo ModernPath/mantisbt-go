@@ -3,10 +3,13 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"mantisbtmodern.local/pilot/internal/issues"
 	"mantisbtmodern.local/pilot/internal/projects"
 	projectstore "mantisbtmodern.local/pilot/internal/projects/postgres"
 	"mantisbtmodern.local/pilot/migrations"
@@ -41,6 +44,7 @@ func TestProjectLifecycleFieldsValidationPostgres(t *testing.T) {
 	for _, stmt := range []string{
 		`DELETE FROM issue_lifecycle_field_values WHERE issue_id='` + issID + `'`,
 		`DELETE FROM project_lifecycle_field_definitions WHERE project_id='` + projID + `'`,
+		`DELETE FROM project_lifecycle_field_policies WHERE project_id='` + projID + `'`,
 		`DELETE FROM issues WHERE id='` + issID + `'`,
 		`DELETE FROM project_members WHERE project_id='` + projID + `'`,
 		`DELETE FROM project_categories WHERE id='` + catID + `'`,
@@ -58,10 +62,19 @@ func TestProjectLifecycleFieldsValidationPostgres(t *testing.T) {
 
 	policies := IssueMovePolicies{Reader: projectstore.New(pool)}
 
-	// 1. Verified empty policy allows Resolve and Close.
+	// 1. Verified empty policy allows Resolve and Close; unverified project policy denies even with no definitions.
 	dec, err := policies.CheckLifecycleFields(ctx, pool, "bob", projID, issID, projects.LifecycleFieldsResolve)
 	if err != nil || dec != projects.LifecycleFieldsAllowed {
 		t.Fatalf("empty policy Resolve = %v, err=%v", dec, err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO project_lifecycle_field_policies (project_id, policy_verified) VALUES ($1::uuid, false)`, projID); err != nil {
+		t.Fatalf("insert unverified policy: %v", err)
+	}
+	if dec, err := policies.CheckLifecycleFields(ctx, pool, "bob", projID, issID, projects.LifecycleFieldsResolve); err != nil || dec != projects.LifecycleFieldsUnverified {
+		t.Fatalf("unverified empty policy Resolve = %v, err=%v", dec, err)
+	}
+	if _, err := pool.Exec(ctx, `DELETE FROM project_lifecycle_field_policies WHERE project_id=$1::uuid`, projID); err != nil {
+		t.Fatalf("delete unverified policy: %v", err)
 	}
 
 	// 2. Add required string, integer, enum fields; missing values deny Resolve.
@@ -69,6 +82,8 @@ func TestProjectLifecycleFieldsValidationPostgres(t *testing.T) {
 		`INSERT INTO project_lifecycle_field_definitions (project_id, field_key, label, field_type, required_on_resolve, min_length, max_length) VALUES ('` + projID + `', 'root_cause', 'Root Cause', 'string', true, 3, 20)`,
 		`INSERT INTO project_lifecycle_field_definitions (project_id, field_key, label, field_type, required_on_resolve) VALUES ('` + projID + `', 'pr_num', 'PR #', 'integer', true)`,
 		`INSERT INTO project_lifecycle_field_definitions (project_id, field_key, label, field_type, required_on_close, enum_options) VALUES ('` + projID + `', 'qa_signoff', 'QA Signoff', 'enum', true, '["pass","waived"]')`,
+		`INSERT INTO project_lifecycle_field_definitions (project_id, field_key, label, field_type) VALUES ('` + projID + `', 'notes', 'Notes', 'string')`,
+		`INSERT INTO project_lifecycle_field_definitions (project_id, field_key, label, field_type, write_threshold) VALUES ('` + projID + `', 'mgr_note', 'Manager Note', 'string', 70)`,
 	} {
 		if _, err := pool.Exec(ctx, stmt); err != nil {
 			t.Fatalf("insert field defs: %v", err)
@@ -79,17 +94,42 @@ func TestProjectLifecycleFieldsValidationPostgres(t *testing.T) {
 		t.Fatalf("missing required Resolve = %v, err=%v", dec, err)
 	}
 
-	// 3. Invalid integer / string / enum rejected by SaveIssueLifecycleFieldValues.
+	// 3. Invalid integer / string / enum, 64-field limit, and WriteThreshold rejected by SaveIssueLifecycleFieldValues.
+	for _, tc := range []struct {
+		name    string
+		values  map[string]string
+		wantErr error
+	}{
+		{"non-canonical integer", map[string]string{"pr_num": "01"}, projects.ErrLifecycleFieldInvalid},
+		{"padded integer", map[string]string{"pr_num": " 42 "}, projects.ErrLifecycleFieldInvalid},
+		{"padded enum", map[string]string{"qa_signoff": " pass "}, projects.ErrLifecycleFieldInvalid},
+		{"string > 255 runes", map[string]string{"notes": strings.Repeat("a", 256)}, projects.ErrLifecycleFieldInvalid},
+		{"string > 1020 bytes", map[string]string{"notes": strings.Repeat("😀", 256)}, projects.ErrLifecycleFieldInvalid},
+		{"below write_threshold", map[string]string{"mgr_note": "restricted"}, issues.ErrLifecycleFields},
+	} {
+		tx, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatalf("begin tx (%s): %v", tc.name, err)
+		}
+		if err := policies.SaveIssueLifecycleFieldValues(ctx, tx, "bob", projID, issID, tc.values); !errors.Is(err, tc.wantErr) {
+			t.Fatalf("%s: expected %v, got %v", tc.name, tc.wantErr, err)
+		}
+		_ = tx.Rollback(ctx)
+	}
+	tooMany := make(map[string]string, 65)
+	for i := 0; i < 65; i++ {
+		tooMany[fmt.Sprintf("k%02d", i)] = "v"
+	}
 	tx, err := pool.Begin(ctx)
 	if err != nil {
-		t.Fatalf("begin tx: %v", err)
+		t.Fatalf("begin tx (>64 fields): %v", err)
 	}
-	if err := policies.SaveIssueLifecycleFieldValues(ctx, tx, "bob", projID, issID, map[string]string{"pr_num": "01"}); !errors.Is(err, projects.ErrLifecycleFieldInvalid) {
-		t.Fatalf("expected ErrLifecycleFieldInvalid for non-canonical integer, got %v", err)
+	if err := policies.SaveIssueLifecycleFieldValues(ctx, tx, "bob", projID, issID, tooMany); !errors.Is(err, projects.ErrLifecycleFieldInvalid) {
+		t.Fatalf(">64 fields: expected ErrLifecycleFieldInvalid, got %v", err)
 	}
 	_ = tx.Rollback(ctx)
 
-	// 4. Valid values save and pass Resolve & Close checks.
+	// 4. Valid values (including 255-rune / 1020-byte boundary) save and pass Resolve & Close checks.
 	tx, err = pool.Begin(ctx)
 	if err != nil {
 		t.Fatalf("begin tx: %v", err)
@@ -98,6 +138,7 @@ func TestProjectLifecycleFieldsValidationPostgres(t *testing.T) {
 		"root_cause": "race-fix",
 		"pr_num":     "42",
 		"qa_signoff": "pass",
+		"notes":      strings.Repeat("😀", 255),
 	}); err != nil {
 		t.Fatalf("SaveIssueLifecycleFieldValues: %v", err)
 	}

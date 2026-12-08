@@ -90,6 +90,52 @@ func TestIssueMonitorsAndMentionsPostgres(t *testing.T) {
 		t.Fatalf("history counts added=%d removed=%d, want 2/1", addedCnt, removedCnt)
 	}
 
+	// Verify typed actor/target attribution in issue_monitor_events.
+	type monEvent struct {
+		actor, target, action string
+	}
+	rows, err := pool.Query(ctx, `SELECT actor_id, target_actor_id, action FROM issue_monitor_events WHERE issue_id=$1::uuid ORDER BY id`, issPub)
+	if err != nil {
+		t.Fatalf("query issue_monitor_events: %v", err)
+	}
+	var events []monEvent
+	for rows.Next() {
+		var ev monEvent
+		if err := rows.Scan(&ev.actor, &ev.target, &ev.action); err != nil {
+			rows.Close()
+			t.Fatalf("scan issue_monitor_events: %v", err)
+		}
+		events = append(events, ev)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		t.Fatalf("rows issue_monitor_events: %v", err)
+	}
+	wantEvents := []monEvent{
+		{actor: "alice", target: "alice", action: "added"},
+		{actor: "bob", target: "carol", action: "added"},
+		{actor: "bob", target: "carol", action: "removed"},
+	}
+	if !slices.Equal(events, wantEvents) {
+		t.Fatalf("issue_monitor_events = %+v, want %+v", events, wantEvents)
+	}
+
+	// Custom add_monitors_threshold (25) and remove_monitors_threshold (70) override manage_monitors_threshold (55).
+	if _, err := pool.Exec(ctx, `INSERT INTO issue_monitor_policies (project_id, monitor_threshold, manage_monitors_threshold, add_monitors_threshold, remove_monitors_threshold, list_monitors_threshold)
+		VALUES ($1::uuid, 25, 55, 25, 70, 55)`, projPub); err != nil {
+		t.Fatalf("insert custom monitor policy: %v", err)
+	}
+	if err := reader.StartMonitoring(ctx, "alice", "carol", issPub); err != nil {
+		t.Fatalf("alice StartMonitoring carol with add_monitors_threshold=25: %v", err)
+	}
+	if err := reader.StopMonitoring(ctx, "bob", "carol", issPub); !errors.Is(err, issues.ErrMonitorForbidden) {
+		t.Fatalf("expected ErrMonitorForbidden for bob StopMonitoring carol with remove_monitors_threshold=70, got %v", err)
+	}
+	// Restore policy or clean up carol via self-stop so subsequent count assertion remains 1.
+	if err := reader.StopMonitoring(ctx, "carol", "carol", issPub); err != nil {
+		t.Fatalf("carol self StopMonitoring: %v", err)
+	}
+
 	// 2. Rollback monitor insert if issue_history insert fails.
 	if _, err := pool.Exec(ctx, `CREATE OR REPLACE FUNCTION fail_monitor_history() RETURNS trigger AS $$ BEGIN IF NEW.event_type = 'monitor_added' THEN RAISE EXCEPTION 'history failure'; END IF; RETURN NEW; END; $$ LANGUAGE plpgsql;
 		CREATE TRIGGER trg_fail_monitor_history BEFORE INSERT ON issue_history FOR EACH ROW EXECUTE FUNCTION fail_monitor_history();`); err != nil {
@@ -142,5 +188,57 @@ func TestIssueMonitorsAndMentionsPostgres(t *testing.T) {
 	}
 	if privMentions != 0 {
 		t.Fatalf("privMentions = %d, want 0", privMentions)
+	}
+}
+
+func TestMentionConfigAndSpans(t *testing.T) {
+	// LoadMentionConfig defaults and overrides.
+	cfg, err := issues.LoadMentionConfig(func(string) string { return "" })
+	if err != nil || !cfg.Enabled || cfg.Marker != '@' {
+		t.Fatalf("default LoadMentionConfig = %+v, err=%v", cfg, err)
+	}
+	cfg, err = issues.LoadMentionConfig(func(k string) string {
+		switch k {
+		case "MANTIS_PILOT_MENTIONS_ENABLED":
+			return "false"
+		case "MANTIS_PILOT_MENTION_MARKER":
+			return "!"
+		default:
+			return ""
+		}
+	})
+	if err != nil || cfg.Enabled || cfg.Marker != '!' {
+		t.Fatalf("override LoadMentionConfig = %+v, err=%v", cfg, err)
+	}
+	if _, err := issues.LoadMentionConfig(func(k string) string {
+		if k == "MANTIS_PILOT_MENTIONS_ENABLED" {
+			return "maybe"
+		}
+		return ""
+	}); err == nil {
+		t.Fatalf("expected error for invalid MANTIS_PILOT_MENTIONS_ENABLED")
+	}
+	if _, err := issues.LoadMentionConfig(func(k string) string {
+		if k == "MANTIS_PILOT_MENTION_MARKER" {
+			return "#"
+		}
+		return ""
+	}); err == nil {
+		t.Fatalf("expected error for invalid MANTIS_PILOT_MENTION_MARKER")
+	}
+
+	// ExtractMentionSpans edge cases.
+	text := "foo.@alice `unclosed @bob \\@carol \\\\@dave \\\\\\@erin https://example.com/@frank/x mail@example.com @grace@else"
+	spans := issues.ExtractMentionSpans(text, '@')
+	var got []string
+	for _, s := range spans {
+		got = append(got, s.Username)
+		if text[s.Start:s.End] != "@"+s.Username {
+			t.Fatalf("span %+v does not match slice %q", s, text[s.Start:s.End])
+		}
+	}
+	want := []string{"alice", "bob", "dave"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("ExtractMentionSpans = %v, want %v", got, want)
 	}
 }

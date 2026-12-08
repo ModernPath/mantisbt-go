@@ -2,7 +2,18 @@ CREATE TABLE issue_monitor_policies (
     project_id uuid PRIMARY KEY REFERENCES projects(id),
     monitor_threshold smallint NOT NULL DEFAULT 25,
     manage_monitors_threshold smallint NOT NULL DEFAULT 55,
+    add_monitors_threshold smallint NOT NULL DEFAULT 55,
+    remove_monitors_threshold smallint NOT NULL DEFAULT 55,
     list_monitors_threshold smallint NOT NULL DEFAULT 55
+);
+
+CREATE TABLE issue_monitor_events (
+    id bigserial PRIMARY KEY,
+    issue_id uuid NOT NULL REFERENCES issues(id),
+    actor_id text NOT NULL,
+    target_actor_id text NOT NULL,
+    action text NOT NULL CHECK (action IN ('added', 'removed')),
+    created_at timestamptz NOT NULL DEFAULT current_timestamp
 );
 
 CREATE TABLE issue_mentions (

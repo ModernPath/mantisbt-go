@@ -88,7 +88,7 @@ func (s *Server) AttachTags(tags TagService) {
 		updated, err := tags.ReconcileIssueTags(r.Context(), principal.Token.OwnerID, id, body.Tags)
 		if err != nil {
 			switch {
-			case errors.Is(err, issues.ErrInvalidTagName), errors.Is(err, issues.ErrTagRetired):
+			case errors.Is(err, issues.ErrInvalidTagName), errors.Is(err, issues.ErrTagRetired), errors.Is(err, issues.ErrTagNotFound):
 				WriteError(w, r, http.StatusUnprocessableEntity, "validation_failed", "Invalid tag.", nil)
 			case errors.Is(err, issues.ErrIssueUnavailable):
 				WriteError(w, r, http.StatusNotFound, "not_found", "Issue not found.", nil)

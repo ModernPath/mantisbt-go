@@ -279,6 +279,10 @@ func (r *IssueReader) RetireTag(ctx context.Context, actor, tagID string) error 
 	if unauthorized > 0 {
 		return issues.ErrTagForbidden
 	}
+	if _, err := tx.Exec(ctx, `UPDATE issues SET updated_at=current_timestamp, write_revision=write_revision+1
+		WHERE id IN (SELECT issue_id FROM issue_tag_associations WHERE tag_id=$1::uuid)`, tagID); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(ctx, `INSERT INTO issue_history (issue_id, actor_id, event_type)
 		SELECT issue_id, $2, 'tag_detached' FROM issue_tag_associations WHERE tag_id=$1::uuid`, tagID, actor); err != nil {
 		return err
@@ -416,12 +420,29 @@ func (r *IssueReader) ReconcileIssueTags(ctx context.Context, actor, issueID str
 	}
 	desired := make(map[string]string, len(names))
 	for _, raw := range names {
+		if state.role == nil || *state.role < pol.attach {
+			return nil, issues.ErrTagForbidden
+		}
+		trimmed := strings.TrimSpace(raw)
+		if issues.ValidID(trimmed) {
+			var tagID, tagName string
+			var retired bool
+			err := tx.QueryRow(ctx, `SELECT id::text, name, retired_at IS NOT NULL FROM tag_definitions WHERE id=$1::uuid FOR SHARE`, trimmed).Scan(&tagID, &tagName, &retired)
+			if err != nil {
+				if errors.Is(err, pgx.ErrNoRows) {
+					return nil, issues.ErrTagNotFound
+				}
+				return nil, err
+			}
+			if retired {
+				return nil, issues.ErrTagRetired
+			}
+			desired[tagID] = tagName
+			continue
+		}
 		clean, norm, err := issues.NormalizeTagName(raw)
 		if err != nil {
 			return nil, err
-		}
-		if state.role == nil || *state.role < pol.attach {
-			return nil, issues.ErrTagForbidden
 		}
 		tagID, err := r.resolveOrCreateTagTx(ctx, tx, actor, clean, norm, *state.role >= pol.create)
 		if err != nil {
