@@ -23,6 +23,7 @@ type accountResponse struct {
 
 // account exposes only the presenting token and the verified owner's permitted
 // profile. Account reads have no project operation and therefore no scope gate.
+// SR-395 c:1ed3ffb4; a disabled owner is refused at authentication (c:dd5b5c20).
 func (s *Server) account(w http.ResponseWriter, r *http.Request, principal identity.Principal) {
 	if s.options.Profiles == nil {
 		WriteError(w, r, http.StatusServiceUnavailable, "unavailable", "Service unavailable.", nil)

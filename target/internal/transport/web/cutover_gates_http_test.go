@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"crypto/tls"
 	"net/http"
 	"net/http/httptest"
@@ -10,23 +11,55 @@ import (
 	"mantisbtmodern.local/pilot/internal/identity"
 )
 
+type stubWebTokens struct{}
+
+func (stubWebTokens) Protected(string) bool { return false }
+func (stubWebTokens) Projects(context.Context, string) ([]identity.ProjectRef, error) {
+	return nil, nil
+}
+func (stubWebTokens) List(context.Context, string) ([]identity.Token, error) { return nil, nil }
+func (stubWebTokens) Create(context.Context, identity.CreateRequest) (identity.Issued, error) {
+	return identity.Issued{}, nil
+}
+func (stubWebTokens) Revoke(context.Context, string, string) (identity.Token, error) {
+	return identity.Token{}, nil
+}
+
 func TestWebWriteFenceAndCohortGates(t *testing.T) {
 	const authority = "pilot.test:8443"
 	const origin = "https://" + authority
-	sessions, err := identity.New(nil, nil)
+	hash, err := fixtureVerifier()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessions, err := identity.New([]identity.Account{{
+		ID:          "actor-a",
+		Username:    "alice",
+		DisplayName: "Alice",
+		Verifier:    string(hash),
+		Enabled:     true,
+	}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	binding, _, err := sessions.Begin("alice", testPassword, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	srv := New(sessions, authority, origin)
+	srv.AttachAPITokens(stubWebTokens{})
 
-	// 1. WriteFence blocks mutations with 503.
+	// 1. WriteFence blocks authenticated same-origin POST /workspace/account/api-tokens with 503.
 	srv.AttachMutationGates(true, nil)
-	wFence := httptest.NewRecorder()
-	if srv.allowMutation(wFence, "actor-a") {
-		t.Fatal("expected allowMutation=false under writeFence")
-	}
-	if wFence.Code != http.StatusServiceUnavailable {
-		t.Fatalf("writeFence status = %d, want 503", wFence.Code)
+	rMutate := httptest.NewRequest(http.MethodPost, origin+"/workspace/account/api-tokens", strings.NewReader("name=k"))
+	rMutate.TLS = &tls.ConnectionState{}
+	rMutate.Header.Set("Origin", origin)
+	rMutate.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rMutate.AddCookie(&http.Cookie{Name: sessionCookie, Value: binding})
+	wMutate := httptest.NewRecorder()
+	srv.ServeHTTP(wMutate, rMutate)
+	if wMutate.Code != http.StatusServiceUnavailable {
+		t.Fatalf("writeFence POST %s: got %d, want 503 (%s)", apiTokensPath, wMutate.Code, wMutate.Body.String())
 	}
 
 	// Sign-out POST is exempt from writeFence (returns 400/303/401 on missing session, never 503).

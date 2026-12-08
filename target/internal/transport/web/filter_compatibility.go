@@ -391,9 +391,6 @@ func (h *compatibilityEndpoints) actions(w http.ResponseWriter, r *http.Request)
 	if !authenticated {
 		return
 	}
-	if !h.server.allowMutation(w, req.Actor) {
-		return
-	}
 	raw, accepted := h.actionInput(w, r)
 	if !accepted || !h.scope(w, r, raw, &req) {
 		return
@@ -406,6 +403,9 @@ func (h *compatibilityEndpoints) actions(w http.ResponseWriter, r *http.Request)
 	kind, kindErr := compatibilityValue(raw["action"], true)
 	if tokenErr != nil || kindErr != nil || !hmac.Equal([]byte(token), []byte(h.sign(req, kind))) {
 		http.Error(w, "Filter form not allowed.", http.StatusForbidden)
+		return
+	}
+	if !h.server.allowMutation(w, req.Actor) {
 		return
 	}
 	action, err := parseFilterAction(raw)

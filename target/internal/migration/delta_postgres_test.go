@@ -102,6 +102,36 @@ func openDeltaTestPool(t *testing.T) *pgxpool.Pool {
 	return pool
 }
 
+type recordingDeltaPorts struct {
+	stubDeltaPorts
+	calls     *[]string
+	failAfter int
+}
+
+func (p recordingDeltaPorts) DeleteEntity(ctx context.Context, tx pgx.Tx, group, targetID string) error {
+	*p.calls = append(*p.calls, "delete:"+targetID)
+	if p.failAfter > 0 && len(*p.calls) >= p.failAfter {
+		return errors.New("injected delta failure")
+	}
+	return p.stubDeltaPorts.DeleteEntity(ctx, tx, group, targetID)
+}
+
+func (p recordingDeltaPorts) UpdateEntity(ctx context.Context, tx pgx.Tx, op migration.DeltaOp) error {
+	*p.calls = append(*p.calls, "update:"+op.SourceKey)
+	if p.failAfter > 0 && len(*p.calls) >= p.failAfter {
+		return errors.New("injected delta failure")
+	}
+	return p.stubDeltaPorts.UpdateEntity(ctx, tx, op)
+}
+
+func (p recordingDeltaPorts) InsertEntity(ctx context.Context, tx pgx.Tx, op migration.DeltaOp) error {
+	*p.calls = append(*p.calls, "insert:"+op.SourceKey)
+	if p.failAfter > 0 && len(*p.calls) >= p.failAfter {
+		return errors.New("injected delta failure")
+	}
+	return p.stubDeltaPorts.InsertEntity(ctx, tx, op)
+}
+
 func TestFinalDeltaOrderResumeAndBreak(t *testing.T) {
 	pool := openDeltaTestPool(t)
 	ctx := context.Background()
@@ -142,10 +172,27 @@ func TestFinalDeltaOrderResumeAndBreak(t *testing.T) {
 		{Action: migration.DeltaDelete, Group: migration.GroupIssues, SourceKey: "1", TargetID: issDel},
 		{Action: migration.DeltaInsert, Group: migration.GroupIssues, SourceKey: "3", TargetID: issIns, Summary: "Inserted"},
 	}
-	applied, err := migration.ApplyDelta(ctx, pool, stubDeltaPorts{}, runID, ops)
-	if err != nil || applied != 3 {
-		t.Fatalf("ApplyDelta: applied=%d err=%v", applied, err)
+
+	// Interrupt after op 2 (delete succeeds, update fails before commit).
+	var calls []string
+	if _, err := migration.ApplyDelta(ctx, pool, recordingDeltaPorts{calls: &calls, failAfter: 2}, runID, ops); err == nil {
+		t.Fatal("expected injected failure on second op")
 	}
+	// Resume from checkpoint: only update and insert remain (applied == 2) in delete -> update -> insert order.
+	applied, err := migration.ApplyDelta(ctx, pool, recordingDeltaPorts{calls: &calls}, runID, ops)
+	if err != nil || applied != 2 {
+		t.Fatalf("resumed ApplyDelta: applied=%d err=%v (calls=%v)", applied, err, calls)
+	}
+	wantCalls := []string{"delete:" + issDel, "update:2", "update:2", "insert:3"}
+	if len(calls) != len(wantCalls) {
+		t.Fatalf("unexpected call sequence %v, want %v", calls, wantCalls)
+	}
+	for i := range wantCalls {
+		if calls[i] != wantCalls[i] {
+			t.Fatalf("call[%d]=%s, want %s (all=%v)", i, calls[i], wantCalls[i], calls)
+		}
+	}
+
 	// Clean resume with no remaining ops -> applied=0, err=nil.
 	if resApplied, err := migration.ApplyDelta(ctx, pool, stubDeltaPorts{}, runID, ops); err != nil || resApplied != 0 {
 		t.Fatalf("clean resume: applied=%d err=%v", resApplied, err)
