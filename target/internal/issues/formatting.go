@@ -85,12 +85,21 @@ func RenderIssueText(raw string, prof FormattingProfile, canReadIssue func(id in
 		escaped = strings.Join(lines, "\n")
 	}
 	if prof.AutolinkURLs {
-		escaped = fmtURLRe.ReplaceAllStringFunc(escaped, func(u string) string {
-			if strings.Contains(u, `href="`) || strings.HasSuffix(u, `"`) {
-				return u
+		parts := strings.Split(escaped, "<a ")
+		for idx := range parts {
+			if idx == 0 {
+				parts[idx] = fmtURLRe.ReplaceAllStringFunc(parts[idx], func(u string) string {
+					return fmt.Sprintf(`<a href="%s" rel="noopener noreferrer">%s</a>`, u, u)
+				})
+			} else if closeIdx := strings.Index(parts[idx], "</a>"); closeIdx >= 0 {
+				head := parts[idx][:closeIdx+4]
+				tail := fmtURLRe.ReplaceAllStringFunc(parts[idx][closeIdx+4:], func(u string) string {
+					return fmt.Sprintf(`<a href="%s" rel="noopener noreferrer">%s</a>`, u, u)
+				})
+				parts[idx] = head + tail
 			}
-			return fmt.Sprintf(`<a href="%s" rel="noopener noreferrer">%s</a>`, u, u)
-		})
+		}
+		escaped = strings.Join(parts, "<a ")
 	}
 	if prof.AutolinkIssues && canReadIssue != nil {
 		escaped = fmtIssueRefRe.ReplaceAllStringFunc(escaped, func(m string) string {

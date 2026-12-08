@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 
 	"mantisbtmodern.local/pilot/internal/identity"
 	"mantisbtmodern.local/pilot/internal/issues"
@@ -23,6 +24,10 @@ func (s *Server) AttachTags(tags TagService) {
 		return
 	}
 	s.Handle(http.MethodGet, "/api/v1/tags", func(w http.ResponseWriter, r *http.Request, principal identity.Principal) {
+		if len(principal.Token.Scope.Operations) > 0 && !slices.Contains(principal.Token.Scope.Operations, identity.OperationIssueRead) {
+			insufficientScope(w)
+			return
+		}
 		list, err := tags.ListAuthorizedTags(r.Context(), principal.Token.OwnerID, r.URL.Query().Get("q"))
 		if err != nil {
 			if errors.Is(err, issues.ErrTagForbidden) {

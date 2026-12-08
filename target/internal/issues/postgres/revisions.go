@@ -109,26 +109,30 @@ func (r *IssueReader) ListNoteRevisions(ctx context.Context, actor, issueID, not
 	if err != nil {
 		return nil, err
 	}
-	var projectID, reporterID, noteVis string
+	var projectID, noteAuthorID, noteVis string
 	var role *projects.Role
 	if err := tx.QueryRow(ctx, cte+`
-		SELECT ai.project_id::text, ai.reporter_id, ai.read_role, n.visibility
+		SELECT ai.project_id::text, n.author_id, ai.read_role, n.visibility
 		FROM authorized_issues ai
-		JOIN issue_notes n ON n.issue_id = ai.id AND n.id = $5::uuid
-		WHERE ai.id = $4::uuid`, append(args, issueID, noteID)...).Scan(&projectID, &reporterID, &role, &noteVis); err != nil {
+		JOIN issue_notes n ON n.issue_id = ai.id AND n.id = $5::uuid AND n.retired_at IS NULL
+		WHERE ai.id = $4::uuid`, append(args, issueID, noteID)...).Scan(&projectID, &noteAuthorID, &role, &noteVis); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, issues.ErrIssueUnavailable
 		}
 		return nil, err
 	}
-	if noteVis == "private" && (role == nil || *role < projects.Developer) {
+	privateThreshold := projects.Developer
+	if err := tx.QueryRow(ctx, `SELECT private_threshold FROM issue_note_policies WHERE project_id=$1::uuid`, projectID).Scan(&privateThreshold); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return nil, err
+	}
+	if noteVis == "private" && (role == nil || *role < privateThreshold) {
 		return nil, issues.ErrIssueUnavailable
 	}
 	prof, err := r.readFormattingPolicyTx(ctx, tx, projectID)
 	if err != nil {
 		return nil, err
 	}
-	if actor != reporterID && (role == nil || *role < prof.RevisionViewThreshold) {
+	if actor != noteAuthorID && (role == nil || *role < prof.RevisionViewThreshold) {
 		return nil, issues.ErrRevisionForbidden
 	}
 	rows, err := tx.Query(ctx, `SELECT version, actor_id, previous_body, body, created_at

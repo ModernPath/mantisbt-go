@@ -62,9 +62,9 @@ func (r *IssueReader) ListAuthorizedTags(ctx context.Context, actor, query strin
 		LEFT JOIN issue_tag_associations a ON a.tag_id = t.id
 		LEFT JOIN authorized_issues ai ON ai.id = a.issue_id
 		WHERE t.retired_at IS NULL
-		  AND ($4 = '' OR position($4 IN t.normalized_name) > 0)
+		  AND ($4 = '' OR t.normalized_name LIKE $4 || '%')
 		GROUP BY t.id
-		ORDER BY t.name COLLATE "C" ASC, t.id
+		ORDER BY t.normalized_name, t.id
 		LIMIT 20`, args...)
 	if err != nil {
 		return nil, err
@@ -104,7 +104,7 @@ func (r *IssueReader) ListIssueTags(ctx context.Context, actor, issueID string) 
 	if err != nil {
 		return nil, err
 	}
-	rows, err := tx.Query(ctx, `SELECT a.id::text, t.id::text, t.name, a.attached_by, a.attached_at
+	rows, err := tx.Query(ctx, `SELECT a.id::text, t.id::text, t.name, a.attached_by, a.attached_at, t.created_by
 		FROM issue_tag_associations a
 		JOIN tag_definitions t ON t.id = a.tag_id
 		WHERE a.issue_id=$1::uuid AND t.retired_at IS NULL
@@ -116,11 +116,12 @@ func (r *IssueReader) ListIssueTags(ctx context.Context, actor, issueID string) 
 	var out []issues.IssueTag
 	for rows.Next() {
 		var item issues.IssueTag
-		if err := rows.Scan(&item.AssociationID, &item.TagID, &item.Name, &item.AttachedBy, &item.AttachedAt); err != nil {
+		var tagCreatedBy string
+		if err := rows.Scan(&item.AssociationID, &item.TagID, &item.Name, &item.AttachedBy, &item.AttachedAt, &tagCreatedBy); err != nil {
 			return nil, err
 		}
 		if role != nil {
-			item.CanDetach = *role >= pol.detach || (item.AttachedBy == actor && *role >= pol.detachOwn)
+			item.CanDetach = *role >= pol.detach || ((item.AttachedBy == actor || tagCreatedBy == actor) && *role >= pol.detachOwn)
 		}
 		out = append(out, item)
 	}
@@ -211,9 +212,9 @@ func (r *IssueReader) UpdateTag(ctx context.Context, actor, tagID, name, descrip
 		}
 		return issues.Tag{}, err
 	}
-	if norm != oldNorm || cleanDesc != oldDesc {
+	if norm != oldNorm {
 		if _, err := tx.Exec(ctx, `INSERT INTO issue_history (issue_id, actor_id, event_type)
-			SELECT issue_id, $2, 'tag_updated' FROM issue_tag_associations WHERE tag_id=$1::uuid`, tagID, actor); err != nil {
+			SELECT issue_id, $2, 'tag_renamed' FROM issue_tag_associations WHERE tag_id=$1::uuid`, tagID, actor); err != nil {
 			return issues.Tag{}, err
 		}
 	}

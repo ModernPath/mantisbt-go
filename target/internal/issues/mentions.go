@@ -24,10 +24,10 @@ type MentionConfig struct {
 func LoadMentionConfig(getenv func(string) string) (MentionConfig, error) {
 	cfg := MentionConfig{Enabled: true, Marker: '@'}
 	if raw := strings.TrimSpace(getenv("MANTIS_PILOT_MENTIONS_ENABLED")); raw != "" {
-		switch strings.ToLower(raw) {
-		case "true", "1", "yes":
+		switch raw {
+		case "true":
 			cfg.Enabled = true
-		case "false", "0", "no":
+		case "false":
 			cfg.Enabled = false
 		default:
 			return MentionConfig{}, fmt.Errorf("invalid MANTIS_PILOT_MENTIONS_ENABLED: %q", raw)
@@ -49,7 +49,7 @@ type MentionSpan struct {
 }
 
 var (
-	mentionURLRe   = regexp.MustCompile(`https?://[^\s<>()]+`)
+	mentionURLRe   = regexp.MustCompile(`(?i)https?://[^\s\f<>'"]+`)
 	mentionEmailRe = regexp.MustCompile(`[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}`)
 )
 
@@ -160,7 +160,7 @@ func hasOddBackslashesBefore(text string, pos int) bool {
 }
 
 func isMentionWordChar(b byte) bool {
-	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_' || b == '.' || b == '-'
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_'
 }
 
 func isMentionIdentChar(b byte) bool {
