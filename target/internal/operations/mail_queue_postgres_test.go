@@ -83,11 +83,11 @@ func TestMailQueueProcessPendingAndSkipLocked(t *testing.T) {
 
 	for _, stmt := range []string{
 		`INSERT INTO email_queue (recipient_actor_id, recipient_email, subject, body, event_kind, status, created_at)
-		 VALUES ('u1', 'ok1@example.com', 'S1', 'B1', 'issue_created', 'pending', current_timestamp - interval '3 minutes')`,
+		 VALUES ('u1', 'ok1@example.com', 'S1', 'B1', 'monitor', 'pending', current_timestamp - interval '3 minutes')`,
 		`INSERT INTO email_queue (recipient_actor_id, recipient_email, subject, body, event_kind, status, created_at)
-		 VALUES ('u2', 'fail@example.com', 'S2', 'B2', 'issue_updated', 'pending', current_timestamp - interval '2 minutes')`,
+		 VALUES ('u2', 'fail@example.com', 'S2', 'B2', 'mention', 'pending', current_timestamp - interval '2 minutes')`,
 		`INSERT INTO email_queue (recipient_actor_id, recipient_email, subject, body, event_kind, status, created_at)
-		 VALUES ('u3', 'ok2@example.com', 'S3', 'B3', 'issue_note', 'pending', current_timestamp - interval '1 minute')`,
+		 VALUES ('u3', 'ok2@example.com', 'S3', 'B3', 'reminder', 'pending', current_timestamp - interval '1 minute')`,
 	} {
 		if _, err := pool.Exec(ctx, stmt); err != nil {
 			t.Fatalf("seed email_queue: %v", err)
@@ -173,9 +173,9 @@ func TestMailQueueSendTestEmailAndQueueStats(t *testing.T) {
 		`INSERT INTO site_roles (actor_id, site_role) VALUES ('admin-1', 'site_administrator')`,
 		`INSERT INTO site_roles (actor_id, site_role) VALUES ('mgr-1', 'site_manager')`,
 		`INSERT INTO email_queue (recipient_actor_id, recipient_email, subject, body, event_kind, status)
-		 VALUES ('u1', 'p@example.com', 'Pending', 'Body', 'issue_created', 'pending')`,
+		 VALUES ('u1', 'p@example.com', 'Pending', 'Body', 'monitor', 'pending')`,
 		`INSERT INTO email_queue (recipient_actor_id, recipient_email, subject, body, event_kind, status, attempts, last_error)
-		 VALUES ('u2', 'f@example.com', 'Failed', 'Body', 'issue_created', 'failed', 1, 'err')`,
+		 VALUES ('u2', 'f@example.com', 'Failed', 'Body', 'mention', 'failed', 1, 'err')`,
 	} {
 		if _, err := pool.Exec(ctx, stmt); err != nil {
 			t.Fatalf("seed: %v", err)
