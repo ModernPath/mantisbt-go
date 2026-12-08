@@ -391,6 +391,9 @@ func (h *compatibilityEndpoints) actions(w http.ResponseWriter, r *http.Request)
 	if !authenticated {
 		return
 	}
+	if !h.server.allowMutation(w, req.Actor) {
+		return
+	}
 	raw, accepted := h.actionInput(w, r)
 	if !accepted || !h.scope(w, r, raw, &req) {
 		return

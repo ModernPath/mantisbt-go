@@ -169,7 +169,9 @@ func (p importPorts) InsertAttachment(ctx context.Context, tx pgx.Tx, attachment
 const importUsage = `usage:
   mantis import extract --source-instance KEY --projects ID[,ID...] --out DIR   (MANTIS_LEGACY_DATABASE_URL)
   mantis import load --bundle DIR --actor-map FILE [--batch-rows N]             (MANTIS_IMPORT_DATABASE_URL, MANTIS_APPLICATION_SCHEMA)
-  mantis import report --bundle DIR [--json]                                    (MANTIS_IMPORT_DATABASE_URL, MANTIS_APPLICATION_SCHEMA)`
+  mantis import report --bundle DIR [--json]                                    (MANTIS_IMPORT_DATABASE_URL, MANTIS_APPLICATION_SCHEMA)
+  mantis import delta --source-instance KEY --bundle DIR [--json]               (MANTIS_IMPORT_DATABASE_URL, MANTIS_APPLICATION_SCHEMA)
+  mantis import probe-drift --source-instance KEY --bundle DIR [--json]         (MANTIS_IMPORT_DATABASE_URL, MANTIS_APPLICATION_SCHEMA)`
 
 // runImport dispatches `mantis import`. It returns the process exit status.
 func runImport(args []string, getenv func(string) string, stdout, stderr io.Writer) int {
