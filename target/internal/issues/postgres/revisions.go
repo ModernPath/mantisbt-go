@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"mantisbtmodern.local/pilot/internal/issues"
@@ -151,6 +152,21 @@ func (r *IssueReader) ListNoteRevisions(ctx context.Context, actor, issueID, not
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
+	}
+	if len(out) < limit && (beforeVersion <= 0 || beforeVersion > 1) {
+		var firstVer int64
+		var origBody string
+		var firstAt time.Time
+		if err := tx.QueryRow(ctx, `SELECT version, previous_body, created_at FROM issue_note_revisions
+			WHERE issue_id=$1::uuid AND note_id=$2::uuid ORDER BY version ASC LIMIT 1`, issueID, noteID).Scan(&firstVer, &origBody, &firstAt); err == nil && firstVer == 2 {
+			out = append(out, issues.NoteRevision{
+				Version:      1,
+				ActorID:      noteAuthorID,
+				PreviousBody: "",
+				Body:         origBody,
+				CreatedAt:    firstAt,
+			})
+		}
 	}
 	return out, tx.Commit(ctx)
 }

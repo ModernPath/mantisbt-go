@@ -38,31 +38,34 @@ func ValidateLifecycleFieldValue(def LifecycleFieldDef, raw string) (string, err
 	if !utf8.ValidString(raw) {
 		return "", ErrLifecycleFieldInvalid
 	}
-	trimmed := strings.TrimSpace(raw)
 	switch def.FieldType {
 	case "string":
+		trimmed := strings.TrimSpace(raw)
 		n := utf8.RuneCountInString(trimmed)
-		if n == 0 {
+		if n == 0 || n > 255 || len(trimmed) > 1020 {
 			return "", ErrLifecycleFieldInvalid
 		}
-		if def.MinLength != nil && n < *def.MinLength {
+		if def.MinLength != nil && (*def.MinLength < 0 || *def.MinLength > 255 || n < *def.MinLength) {
 			return "", ErrLifecycleFieldInvalid
 		}
-		if def.MaxLength != nil && n > *def.MaxLength {
+		if def.MaxLength != nil && (*def.MaxLength < 1 || *def.MaxLength > 255 || n > *def.MaxLength) {
 			return "", ErrLifecycleFieldInvalid
+		}
+		if def.MinLength != nil && def.MaxLength != nil && *def.MinLength > *def.MaxLength {
+			return "", ErrLifecycleFieldUnverified
 		}
 		return trimmed, nil
 	case "integer":
-		v, err := strconv.ParseInt(trimmed, 10, 64)
-		if err != nil || strconv.FormatInt(v, 10) != trimmed {
+		v, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || strconv.FormatInt(v, 10) != raw {
 			return "", ErrLifecycleFieldInvalid
 		}
-		return trimmed, nil
+		return raw, nil
 	case "enum":
-		if !slices.Contains(def.EnumOptions, trimmed) {
+		if !slices.Contains(def.EnumOptions, raw) {
 			return "", ErrLifecycleFieldInvalid
 		}
-		return trimmed, nil
+		return raw, nil
 	default:
 		return "", ErrLifecycleFieldUnverified
 	}

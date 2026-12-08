@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
+	"slices"
 
 	"github.com/jackc/pgx/v5"
 	"mantisbtmodern.local/pilot/internal/issues"
@@ -20,6 +22,14 @@ type IssueMovePolicies struct {
 func (p IssueMovePolicies) CheckLifecycleFields(ctx context.Context, query projects.Query, actor, projectID, issueID string, action projects.LifecycleFieldAction) (projects.LifecycleFieldDecision, error) {
 	if _, err := p.LookupIn(ctx, query, actor, projectID); err != nil {
 		return projects.LifecycleFieldsUnverified, err
+	}
+	var policyVerified bool
+	if err := query.QueryRow(ctx, `SELECT policy_verified FROM project_lifecycle_field_policies WHERE project_id=$1::uuid`, projectID).Scan(&policyVerified); err != nil {
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return projects.LifecycleFieldsUnverified, err
+		}
+	} else if !policyVerified {
+		return projects.LifecycleFieldsUnverified, nil
 	}
 	var cond string
 	switch action {
@@ -49,7 +59,9 @@ func (p IssueMovePolicies) CheckLifecycleFields(ctx context.Context, query proje
 			&def.ReadThreshold, &def.WriteThreshold, &def.PolicyVerified, &val); err != nil {
 			return projects.LifecycleFieldsUnverified, err
 		}
-		_ = json.Unmarshal(enumRaw, &def.EnumOptions)
+		if err := json.Unmarshal(enumRaw, &def.EnumOptions); err != nil {
+			return projects.LifecycleFieldsUnverified, nil
+		}
 		if !def.PolicyVerified {
 			return projects.LifecycleFieldsUnverified, nil
 		}
@@ -70,25 +82,31 @@ func (p IssueMovePolicies) CheckLifecycleFields(ctx context.Context, query proje
 }
 
 func (p IssueMovePolicies) SaveIssueLifecycleFieldValues(ctx context.Context, tx pgx.Tx, actor, projectID, issueID string, values map[string]string) error {
+	if len(values) > 64 {
+		return projects.ErrLifecycleFieldInvalid
+	}
 	access, err := p.ReadAccess(ctx, tx, actor, projectID)
 	if err != nil {
 		return err
 	}
-	for key, raw := range values {
+	for _, key := range slices.Sorted(maps.Keys(values)) {
+		raw := values[key]
 		var def projects.LifecycleFieldDef
 		var enumRaw []byte
 		err := tx.QueryRow(ctx, `SELECT id::text, project_id::text, field_key, label, field_type,
 				required_on_resolve, required_on_close, min_length, max_length, enum_options,
 				read_threshold, write_threshold, policy_verified
 			FROM project_lifecycle_field_definitions
-			WHERE project_id=$1::uuid AND field_key=$2 AND retired_at IS NULL`, projectID, key).Scan(
+			WHERE project_id=$1::uuid AND field_key=$2 AND retired_at IS NULL FOR SHARE`, projectID, key).Scan(
 			&def.ID, &def.ProjectID, &def.FieldKey, &def.Label, &def.FieldType,
 			&def.RequiredOnResolve, &def.RequiredOnClose, &def.MinLength, &def.MaxLength, &enumRaw,
 			&def.ReadThreshold, &def.WriteThreshold, &def.PolicyVerified)
 		if err != nil {
 			return err
 		}
-		_ = json.Unmarshal(enumRaw, &def.EnumOptions)
+		if err := json.Unmarshal(enumRaw, &def.EnumOptions); err != nil {
+			return projects.ErrLifecycleFieldUnverified
+		}
 		if len(access) != 1 || access[0].Role == nil || *access[0].Role < def.WriteThreshold {
 			return issues.ErrLifecycleFields
 		}

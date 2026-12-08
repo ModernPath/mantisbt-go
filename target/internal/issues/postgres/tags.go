@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -139,6 +140,10 @@ func (r *IssueReader) CreateTag(ctx context.Context, actor, name, description st
 	if err != nil {
 		return issues.Tag{}, err
 	}
+	cleanDesc := strings.TrimSpace(description)
+	if !utf8.ValidString(cleanDesc) || len(cleanDesc) > 65535 || strings.ContainsRune(cleanDesc, 0) {
+		return issues.Tag{}, issues.ErrInvalidTagName
+	}
 	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
 		return issues.Tag{}, err
@@ -151,7 +156,7 @@ func (r *IssueReader) CreateTag(ctx context.Context, actor, name, description st
 	err = tx.QueryRow(ctx, `INSERT INTO tag_definitions (name, normalized_name, description, created_by)
 		VALUES ($1, $2, $3, $4)
 		RETURNING id::text, name, description, created_by, created_at, retired_at, 0`,
-		clean, norm, strings.TrimSpace(description), actor).Scan(
+		clean, norm, cleanDesc, actor).Scan(
 		&tag.ID, &tag.Name, &tag.Description, &tag.CreatedBy, &tag.CreatedAt, &tag.RetiredAt, &tag.UsageCount)
 	if err != nil {
 		var pgErr *pgconn.PgError
@@ -191,6 +196,9 @@ func (r *IssueReader) UpdateTag(ctx context.Context, actor, tagID, name, descrip
 		return issues.Tag{}, issues.ErrTagForbidden
 	}
 	cleanDesc := strings.TrimSpace(description)
+	if !utf8.ValidString(cleanDesc) || len(cleanDesc) > 65535 || strings.ContainsRune(cleanDesc, 0) {
+		return issues.Tag{}, issues.ErrInvalidTagName
+	}
 	if clean == oldName && cleanDesc == oldDesc {
 		var tag issues.Tag
 		if err := tx.QueryRow(ctx, `SELECT id::text, name, description, created_by, created_at, retired_at, 0 FROM tag_definitions WHERE id=$1::uuid`, tagID).Scan(
@@ -213,6 +221,9 @@ func (r *IssueReader) UpdateTag(ctx context.Context, actor, tagID, name, descrip
 		return issues.Tag{}, err
 	}
 	if norm != oldNorm {
+		if _, err := tx.Exec(ctx, `SELECT id FROM issue_tag_associations WHERE tag_id=$1::uuid FOR UPDATE`, tagID); err != nil {
+			return issues.Tag{}, err
+		}
 		if _, err := tx.Exec(ctx, `INSERT INTO issue_history (issue_id, actor_id, event_type)
 			SELECT issue_id, $2, 'tag_renamed' FROM issue_tag_associations WHERE tag_id=$1::uuid`, tagID, actor); err != nil {
 			return issues.Tag{}, err
@@ -284,6 +295,9 @@ func (r *IssueReader) RetireTag(ctx context.Context, actor, tagID string) error 
 func (r *IssueReader) AttachIssueTags(ctx context.Context, actor, issueID string, names []string) ([]issues.IssueTag, error) {
 	if actor == "" || !issues.ValidID(issueID) {
 		return nil, issues.ErrIssueUnavailable
+	}
+	if len(names) > 256 {
+		return nil, issues.ErrInvalidTagName
 	}
 	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
@@ -383,6 +397,9 @@ func (r *IssueReader) DetachIssueTag(ctx context.Context, actor, issueID, tagID 
 func (r *IssueReader) ReconcileIssueTags(ctx context.Context, actor, issueID string, names []string) ([]issues.IssueTag, error) {
 	if actor == "" || !issues.ValidID(issueID) {
 		return nil, issues.ErrIssueUnavailable
+	}
+	if len(names) > 256 {
+		return nil, issues.ErrInvalidTagName
 	}
 	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {

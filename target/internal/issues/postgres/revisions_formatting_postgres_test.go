@@ -88,7 +88,7 @@ func TestIssueRevisionsAndFormattingPostgres(t *testing.T) {
 		t.Fatalf("note page2 len=%d err=%v", len(np2), err)
 	}
 	np3, err := reader.ListNoteRevisions(ctx, "bob", issID, notePub, np2[len(np2)-1].Version, 25)
-	if err != nil || len(np3) != 3 || np3[2].Version != 2 || np3[2].PreviousBody != "note-1" {
+	if err != nil || len(np3) != 4 || np3[2].Version != 2 || np3[2].PreviousBody != "note-1" || np3[3].Version != 1 || np3[3].ActorID != "alice" || np3[3].Body != "note-1" {
 		t.Fatalf("note page3 = %+v, err=%v", np3, err)
 	}
 	if _, err := reader.ListNoteRevisions(ctx, "alice", issID, notePrv, 0, 25); !errors.Is(err, issues.ErrIssueUnavailable) {
