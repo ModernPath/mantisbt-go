@@ -86,7 +86,7 @@ func (s *Server) report(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodGet && r.URL.EscapedPath() == "/workspace/issues/new":
 		s.reports.open(w, r, actor, session)
 	case r.Method == http.MethodPost && r.URL.EscapedPath() == "/workspace/issues":
-		s.reports.submit(w, r, actor, session, s.origin)
+		s.reports.submit(w, r, actor, session, s.origin, s.allowMutation)
 	default:
 		if r.URL.EscapedPath() == "/workspace/issues/new" {
 			methodNotAllowed(w, "GET")
@@ -118,7 +118,7 @@ func (h *reportHandler) open(w http.ResponseWriter, r *http.Request, actor, sess
 	h.show(w, r, actor, http.StatusOK, reportView{Project: project, Token: token, Key: key + "." + signature})
 }
 
-func (h *reportHandler) submit(w http.ResponseWriter, r *http.Request, actor, session, origin string) {
+func (h *reportHandler) submit(w http.ResponseWriter, r *http.Request, actor, session, origin string, allowMutation func(http.ResponseWriter, string) bool) {
 	form, attachments, status := readReportSubmission(w, r, origin)
 	switch status {
 	case 0:
@@ -147,6 +147,9 @@ func (h *reportHandler) submit(w http.ResponseWriter, r *http.Request, actor, se
 		!equalSignature(form.Get("form_token"), h.sign("form", actor, session, projectID, "")) ||
 		!equalSignature(signature, h.sign("submission", actor, session, projectID, key)) {
 		reportRefusal(w, http.StatusForbidden, "invalid_form_token", "Reopen the report form and try again.")
+		return
+	}
+	if allowMutation != nil && !allowMutation(w, actor) {
 		return
 	}
 	report := issues.Report{Project: projectID, Category: form.Get("category"), Summary: form.Get("summary"),

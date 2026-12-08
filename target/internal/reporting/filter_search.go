@@ -10,8 +10,10 @@ import (
 )
 
 type OrdinaryFilter struct {
-	Status string
-	Query  string
+	Status   string
+	Query    string
+	Category string
+	Severity string
 }
 
 type SearchTerm struct {
@@ -29,7 +31,7 @@ func ParseOrdinaryFilter(fields map[string][]string) (OrdinaryFilter, error) {
 		return OrdinaryFilter{}, err
 	}
 	switch status {
-	case "", "new", "in-progress", "resolved":
+	case "", "new", "in-progress", "resolved", "closed":
 	default:
 		return OrdinaryFilter{}, ErrInvalidFilter
 	}
@@ -38,7 +40,20 @@ func ParseOrdinaryFilter(fields map[string][]string) (OrdinaryFilter, error) {
 	if err != nil || utf8.RuneCountInString(query) > 128 {
 		return OrdinaryFilter{}, ErrInvalidFilter
 	}
-	return OrdinaryFilter{Status: status, Query: strings.TrimSpace(query)}, nil
+	category, err := singleFilterValue(fields["category"])
+	if err != nil || utf8.RuneCountInString(category) > 128 {
+		return OrdinaryFilter{}, ErrInvalidFilter
+	}
+	severity, err := singleFilterValue(fields["severity"])
+	if err != nil || utf8.RuneCountInString(severity) > 64 {
+		return OrdinaryFilter{}, ErrInvalidFilter
+	}
+	return OrdinaryFilter{
+		Status:   status,
+		Query:    strings.TrimSpace(query),
+		Category: strings.TrimSpace(category),
+		Severity: strings.TrimSpace(severity),
+	}, nil
 }
 
 func singleFilterValue(values []string) (string, error) {

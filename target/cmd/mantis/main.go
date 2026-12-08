@@ -19,15 +19,51 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"mantisbtmodern.local/pilot/internal/app"
 	"mantisbtmodern.local/pilot/internal/identity"
+	identitystore "mantisbtmodern.local/pilot/internal/identity/postgres"
 	"mantisbtmodern.local/pilot/internal/issues"
 	reportstore "mantisbtmodern.local/pilot/internal/issues/postgres"
 	"mantisbtmodern.local/pilot/internal/operations"
 	projectstore "mantisbtmodern.local/pilot/internal/projects/postgres"
 	queuestore "mantisbtmodern.local/pilot/internal/reporting/postgres"
+	"mantisbtmodern.local/pilot/internal/transport/api"
+	"mantisbtmodern.local/pilot/internal/transport/compat"
 	"mantisbtmodern.local/pilot/internal/transport/web"
 )
 
+// Set via -ldflags "-X main.version=..." for a released binary.
+var version = "2.30.0-dev"
+
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "diagnose" {
+		os.Exit(runDiagnose(os.Args[1:], os.Getenv, os.Stdout, diagnoseOptions{}))
+	}
+	if len(os.Args) > 1 && os.Args[1] == "jobs" {
+		os.Exit(runJobsProcess(os.Args[1:], jobsOptions{}))
+	}
+	if len(os.Args) > 1 && os.Args[1] == "import" {
+		// Epic 974: legacy extraction and load rehearsal.
+		os.Exit(runImport(os.Args[1:], os.Getenv, os.Stdout, os.Stderr))
+	}
+	if len(os.Args) > 1 && os.Args[1] == "recovery" {
+		// Epic 971: recovery manifest, backup and verify (SR-382, SR-383).
+		os.Exit(runRecovery(os.Args[1:], os.Getenv, os.Stdout))
+	}
+	if len(os.Args) > 1 && os.Args[1] == "reconcile" {
+		// Epic 975: bidirectional manifest reconciliation.
+		os.Exit(runReconcile(os.Args[1:], os.Getenv, os.Stdout))
+	}
+	if len(os.Args) > 1 && os.Args[1] == "archive" {
+		// Epic 980: retired-feature archive export and verify.
+		os.Exit(runArchive(os.Args[1:], os.Stdout))
+	}
+	if len(os.Args) > 1 && os.Args[1] == "cutover" {
+		// Epic 978: pilot cutover readiness gate.
+		os.Exit(runCutover(os.Args[1:], os.Getenv, os.Stdout))
+	}
+	if len(os.Args) > 1 && os.Args[1] == "rollback" {
+		// Epic 979: rollback inventory drill.
+		os.Exit(runRollback(os.Args[1:], os.Getenv, os.Stdout))
+	}
 	if len(os.Args) > 1 && os.Args[1] == "migrate" {
 		if len(os.Args) != 3 {
 			log.Fatal("usage: mantis migrate plan|apply")
@@ -60,8 +96,28 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	writeFence := operations.WriteFenceEnabled(os.Getenv)
+	cohortCfg, err := operations.ParseCohortConfig(os.Getenv)
+	if err != nil {
+		log.Fatal(err)
+	}
 	handler := web.New(sessions, *authority, origin)
-	if databaseURL := os.Getenv("MANTIS_PILOT_DATABASE_URL"); databaseURL != "" {
+	handler.AttachMutationGates(writeFence, cohortCfg.Allows)
+	nativeOptions := api.Options{
+		Offline:    os.Getenv("MANTIS_PILOT_OFFLINE") == "1",
+		Disabled:   os.Getenv("MANTIS_PILOT_API_ENABLED") == "0",
+		Version:    version,
+		Profiles:   sessions,
+		WriteFence: writeFence,
+		CohortGate: cohortCfg.Allows,
+	}
+	native := api.New(nil, nil, *authority, nativeOptions)
+	var compatAdapter *compat.Server
+	databaseURL := os.Getenv("MANTIS_PILOT_DATABASE_URL")
+	if cohortCfg.Mode == operations.CohortExpanded && databaseURL == "" {
+		log.Fatal("expanded cohort mode requires MANTIS_PILOT_DATABASE_URL")
+	}
+	if databaseURL != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		pool, err := openReadyDatabase(ctx, databaseURL, os.Getenv("MANTIS_APPLICATION_SCHEMA"))
 		cancel()
@@ -69,8 +125,23 @@ func main() {
 			log.Fatal(err)
 		}
 		defer pool.Close()
+		if cohortCfg.Mode == operations.CohortExpanded {
+			if res, err := operations.CanExpand(context.Background(), pool, os.Getenv("MANTIS_APPLICATION_SCHEMA")); err != nil || !res.CanExpand {
+				log.Fatal("cutover readiness gates failed for expanded cohort mode")
+			}
+		}
+		attachDiagnostics(handler, pool, sessions, databaseURL, os.Getenv("MANTIS_APPLICATION_SCHEMA"), diagnoseOptions{})
 		reader := projectstore.New(pool)
 		handler.AttachProjects(reader)
+		handler.AttachProjectAdmin(projectstore.NewGovernance(pool))
+		membership := projectstore.NewMembership(pool, func(actorID string) bool {
+			_, ok := sessions.Profile(actorID)
+			return ok
+		})
+		handler.AttachProjectMembership(membership)
+		handler.AttachSiteRoleReader(membership)
+		handler.AttachProjectMetadata(projectstore.NewMetadata(pool))
+		handler.AttachWorkflowAdmin(reportstore.NewWorkflow(pool))
 		handler.AttachReportOptions(reader)
 		issueReader := reportstore.NewIssueReader(pool, reader, app.IssueProfiles{Identity: sessions})
 		handler.AttachIssueRead(issues.NewReading(issueReader))
@@ -90,6 +161,7 @@ func main() {
 			log.Fatal("could not initialize issue moves")
 		}
 		handler.AttachAttachmentReader(issueReader)
+		handler.AttachLegacyLinks(operations.NewLegacyLinkStore(pool))
 		if err := handler.AttachAttachmentUpload(issueReader); err != nil {
 			log.Fatal("could not initialize issue attachment upload")
 		}
@@ -147,15 +219,32 @@ func main() {
 		queueAccess := app.QueueAccess(reader, issueReader)
 		queue := queuestore.NewQueue(pool, queueAccess, provider)
 		handler.AttachQueue(queue)
+		handler.AttachCSVExporter(queue)
+		handler.AttachScopedSettings(app.ScopedSettings{Store: queuestore.NewSettings(pool), DefaultPageSize: pageSize})
+		recoveryStore := identitystore.NewRecoveryStore(pool)
+		sessions.AttachVerifierStore(recoveryStore)
+		handler.AttachRecovery(identity.NewRecoveryService(recoveryStore, nil, sessions, time.Now))
+		handler.AttachPreferences(identity.NewPreferenceService(identitystore.NewPreferenceStore(pool), time.Now))
 		if err := handler.AttachCompatibilityFilters(filterConfig, queuestore.FilterStore{Pool: pool, AuthorizeProject: queueAccess.Project}, queue); err != nil {
 			log.Fatal("could not initialize compatibility filters")
 		}
-		if err := handler.AttachReporting(issues.NewReporting(app.ReportingProjects{Reader: reader}, reportstore.New(pool))); err != nil {
+		if err := handler.AttachNamedViews(queuestore.FilterStore{Pool: pool, AuthorizeProject: queueAccess.Project}); err != nil {
+			log.Fatal("could not initialize named views")
+		}
+		issuesReporting := issues.NewReporting(app.ReportingProjects{Reader: reader}, reportstore.New(pool))
+		if err := handler.AttachReporting(issuesReporting); err != nil {
 			log.Fatal("could not initialize report form")
 		}
+		// Epic 965: Identity's API tokens for the settings page and the native API (EC-1).
+		tokens := identity.NewTokenService(sessions, identitystore.NewTokenStore(pool), app.TokenProjects{Reader: reader}, nil)
+		handler.AttachAPITokens(tokens)
+		native = api.New(tokens, app.TokenScope{Projects: reader}, *authority, nativeOptions)
+		native.AttachIssues(issuesReporting, issues.NewReading(issueReader))
+		native.AttachFilters(app.NewIntegrationSearch(queuestore.NewIntegrationSearch(pool, queueAccess, provider), app.IssueProfiles{Identity: sessions}))
+		compatAdapter = compat.New(tokens, app.TokenScope{Projects: reader}, issueReader, issuesReporting, queue, *authority, compat.Config{WriteFence: writeFence, CohortGate: cohortCfg.Allows}, time.Now)
 	}
 	server := &http.Server{
-		Addr: *listen, Handler: handler,
+		Addr: *listen, Handler: compat.Mount(api.Mount(handler, native), compatAdapter),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,
 		WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second,
 		TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12},

@@ -1,0 +1,23 @@
+{
+  "cli_with_callbacks": {
+    "exit": 0,
+    "output": [
+      "EVENT_CRONJOB: fixture-first",
+      "EVENT_CRONJOB: fixture-second"
+    ]
+  },
+  "entrypoint_sha256": "8dd41d8e1d6fe76edee14e2d46d76162c7c060f0680562b04cd1c87d2c557c32",
+  "execute_event_declared": true,
+  "fixture_plugin_removed": true,
+  "legacy_revision": "3c2f93d64fee9783154415b1aee99f733818601e",
+  "non_cli_with_callbacks": {
+    "exit": 1,
+    "output": [
+      "cronjob.php is not allowed to run through the webserver."
+    ]
+  },
+  "without_registered_callbacks": {
+    "exit": 0,
+    "output": []
+  }
+}

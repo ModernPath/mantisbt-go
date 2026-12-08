@@ -1,0 +1,115 @@
+{
+  "authorized_flow_controls": {
+    "permission_changed_after_form_open": {
+      "install": 403,
+      "uninstall": 403,
+      "update": 403
+    },
+    "reauthentication_required": {
+      "install": 302,
+      "uninstall": 302,
+      "update": 302
+    },
+    "registrations_unchanged": true,
+    "token_missing": {
+      "install": 403,
+      "uninstall": 403,
+      "update": 403
+    }
+  },
+  "initial_registrations": {
+    "MantisCoreFormatting": [
+      true,
+      3,
+      false
+    ]
+  },
+  "install": {
+    "http": 302,
+    "registration": [
+      true,
+      3,
+      false
+    ],
+    "schema": -1
+  },
+  "offered_install_controls": [
+    "Gravatar",
+    "MantisGraph",
+    "XmlImportExport"
+  ],
+  "priority_protection": {
+    "invalid_later_row": 400,
+    "omitted_values_defaulted": [
+      3,
+      false
+    ],
+    "priorities_accepted": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "priority_0_error": 400,
+    "priority_6_error": 400,
+    "unselected_formats_unchanged": true,
+    "valid_earlier_row_committed": true
+  },
+  "reference": "3c2f93d64fee9783154415b1aee99f733818601e",
+  "remove_missing_registration": {
+    "confirmation": 200,
+    "confirmed": 302,
+    "registration_removed": true
+  },
+  "stock_cron": {
+    "cli_exit": 0,
+    "output_bytes": 0,
+    "registrations_unchanged": true
+  },
+  "surface": {
+    "configuration": {
+      "cache_key": 200,
+      "explicit_cache_control": "private, must-revalidate",
+      "normal": 200,
+      "normal_cache_control": "no-store, no-cache, must-revalidate",
+      "plugin_options_rendered": true
+    },
+    "refusals": {
+      "page_invalid": {
+        "http": 500,
+        "reason": "invalid_selector"
+      },
+      "page_missing": {
+        "http": 500,
+        "reason": "missing_page"
+      },
+      "resource_invalid": {
+        "http": 500,
+        "reason": "invalid_selector"
+      },
+      "resource_missing": {
+        "http": 500,
+        "reason": "missing_resource"
+      },
+      "resource_plugin_unregistered": {
+        "http": 500,
+        "reason": "unregistered_plugin"
+      }
+    },
+    "resource": {
+      "conditional": 304,
+      "conditional_bytes": 0,
+      "mime_detection": "text/plain",
+      "mime_override": "text/css",
+      "modified_matches_file": true,
+      "normal": 200,
+      "sha256": "da9257c03d45c2b355536798b1d1066f661e05e4ab69e08b27c4a3e87984bf2e"
+    }
+  },
+  "uninstall_stock": {
+    "confirmation": 200,
+    "confirmed": 302,
+    "registration_removed": true
+  }
+}

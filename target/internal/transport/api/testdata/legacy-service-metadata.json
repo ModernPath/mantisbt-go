@@ -1,0 +1,89 @@
+{
+  "compiled_version": "2.30.0-dev",
+  "enabled": {
+    "bearer": {
+      "cache_control": "no-store, no-cache, must-revalidate, max-age=0",
+      "login_method": "api-token",
+      "reason": "OK",
+      "status": 200,
+      "version": "2.30.0-dev"
+    },
+    "browser_session": {
+      "cache_control": "no-store, no-cache, must-revalidate, max-age=0",
+      "login_method": "cookie",
+      "reason": "OK",
+      "status": 200,
+      "version": "2.30.0-dev"
+    }
+  },
+  "legacy_reference": "3c2f93d64fee9783154415b1aee99f733818601e",
+  "maintenance_with_rest_disabled": {
+    "bearer": {
+      "cache_control": "no-store, no-cache, must-revalidate, max-age=0",
+      "login_method": null,
+      "reason": "Mantis Offline",
+      "status": 503,
+      "version": null
+    },
+    "browser_session": {
+      "cache_control": "no-store, no-cache, must-revalidate, max-age=0",
+      "login_method": null,
+      "reason": "Mantis Offline",
+      "status": 503,
+      "version": null
+    }
+  },
+  "maintenance_with_rest_enabled": {
+    "bearer": {
+      "cache_control": "no-store, no-cache, must-revalidate, max-age=0",
+      "login_method": null,
+      "reason": "Mantis Offline",
+      "status": 503,
+      "version": null
+    },
+    "browser_session": {
+      "cache_control": "no-store, no-cache, must-revalidate, max-age=0",
+      "login_method": null,
+      "reason": "Mantis Offline",
+      "status": 503,
+      "version": null
+    }
+  },
+  "metadata_probe": {
+    "existing_cache_control": "public, max-age=60",
+    "replacement_cache_control": "no-store, no-cache, must-revalidate, max-age=0"
+  },
+  "rest_disabled": {
+    "bearer": {
+      "cache_control": "no-store, no-cache, must-revalidate, max-age=0",
+      "login_method": "api-token",
+      "reason": "API disabled",
+      "status": 503,
+      "version": "2.30.0-dev"
+    },
+    "browser_session": {
+      "cache_control": "no-store, no-cache, must-revalidate, max-age=0",
+      "login_method": "cookie",
+      "reason": "OK",
+      "status": 200,
+      "version": "2.30.0-dev"
+    }
+  },
+  "restored": {
+    "bearer": {
+      "cache_control": "no-store, no-cache, must-revalidate, max-age=0",
+      "login_method": "api-token",
+      "reason": "OK",
+      "status": 200,
+      "version": "2.30.0-dev"
+    },
+    "browser_session": {
+      "cache_control": "no-store, no-cache, must-revalidate, max-age=0",
+      "login_method": "cookie",
+      "reason": "OK",
+      "status": 200,
+      "version": "2.30.0-dev"
+    }
+  },
+  "route": "GET /users/me?select=id,username"
+}
