@@ -116,6 +116,12 @@ func queueURL(req reporting.Request, page int64, issue string) string {
 	if req.Status != "" {
 		values.Set("status", req.Status)
 	}
+	if req.Category != "" {
+		values.Set("category", req.Category)
+	}
+	if req.Severity != "" {
+		values.Set("severity", req.Severity)
+	}
 	if page > 1 || (page == 1 && req.ExplicitPage) {
 		values.Set("page", strconv.FormatInt(page, 10))
 	}

@@ -133,6 +133,15 @@ func main() {
 		attachDiagnostics(handler, pool, sessions, databaseURL, os.Getenv("MANTIS_APPLICATION_SCHEMA"), diagnoseOptions{})
 		reader := projectstore.New(pool)
 		handler.AttachProjects(reader)
+		handler.AttachProjectAdmin(projectstore.NewGovernance(pool))
+		membership := projectstore.NewMembership(pool, func(actorID string) bool {
+			_, ok := sessions.Profile(actorID)
+			return ok
+		})
+		handler.AttachProjectMembership(membership)
+		handler.AttachSiteRoleReader(membership)
+		handler.AttachProjectMetadata(projectstore.NewMetadata(pool))
+		handler.AttachWorkflowAdmin(reportstore.NewWorkflow(pool))
 		handler.AttachReportOptions(reader)
 		issueReader := reportstore.NewIssueReader(pool, reader, app.IssueProfiles{Identity: sessions})
 		handler.AttachIssueRead(issues.NewReading(issueReader))
@@ -195,8 +204,17 @@ func main() {
 		queueAccess := app.QueueAccess(reader, issueReader)
 		queue := queuestore.NewQueue(pool, queueAccess, provider)
 		handler.AttachQueue(queue)
+		handler.AttachCSVExporter(queue)
+		handler.AttachScopedSettings(app.ScopedSettings{Store: queuestore.NewSettings(pool), DefaultPageSize: pageSize})
+		recoveryStore := identitystore.NewRecoveryStore(pool)
+		sessions.AttachVerifierStore(recoveryStore)
+		handler.AttachRecovery(identity.NewRecoveryService(recoveryStore, nil, sessions, time.Now))
+		handler.AttachPreferences(identity.NewPreferenceService(identitystore.NewPreferenceStore(pool), time.Now))
 		if err := handler.AttachCompatibilityFilters(filterConfig, queuestore.FilterStore{Pool: pool, AuthorizeProject: queueAccess.Project}, queue); err != nil {
 			log.Fatal("could not initialize compatibility filters")
+		}
+		if err := handler.AttachNamedViews(queuestore.FilterStore{Pool: pool, AuthorizeProject: queueAccess.Project}); err != nil {
+			log.Fatal("could not initialize named views")
 		}
 		issuesReporting := issues.NewReporting(app.ReportingProjects{Reader: reader}, reportstore.New(pool))
 		if err := handler.AttachReporting(issuesReporting); err != nil {
