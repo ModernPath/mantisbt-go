@@ -67,6 +67,21 @@ func (p importPorts) UpdateEntity(ctx context.Context, tx pgx.Tx, op migration.D
 	}
 }
 
+func (p importPorts) InsertEntity(ctx context.Context, tx pgx.Tx, op migration.DeltaOp) error {
+	switch op.Group {
+	case migration.GroupIssues:
+		_, err := tx.Exec(ctx, `
+			INSERT INTO issues (id, project_id, category_id, reporter_id, summary, description, steps, additional_information, status, resolution, visibility)
+			SELECT $1::uuid, p.id, c.id, 'migration', $2, '', '', '', COALESCE(p.initial_status, 'new'), COALESCE(p.initial_resolution, 'open'), COALESCE(p.initial_visibility, 'public')
+			FROM projects p
+			JOIN project_categories c ON c.project_id = p.id
+			LIMIT 1`, op.TargetID, op.Summary)
+		return err
+	default:
+		return fmt.Errorf("unsupported delta insert group %q", op.Group)
+	}
+}
+
 // conflict maps an adapter's conflict refusal to the Migration context's.
 func conflict(err error) error {
 	if errors.Is(err, projectstore.ErrImportConflict) || errors.Is(err, reportstore.ErrImportConflict) {
@@ -239,7 +254,14 @@ func runImport(args []string, getenv func(string) string, stdout, stderr io.Writ
 		if err := json.Unmarshal(raw, &ops); err != nil {
 			return 1
 		}
-		pool, err := pgxpool.New(ctx, getenv("MANTIS_IMPORT_DATABASE_URL"))
+		dsn := getenv("MANTIS_IMPORT_DATABASE_URL")
+		schema := getenv("MANTIS_APPLICATION_SCHEMA")
+		cfg, err := pgxpool.ParseConfig(dsn)
+		if err != nil || dsn == "" || schema == "" || cfg.ConnConfig.RuntimeParams["search_path"] != schema {
+			fmt.Fprintln(stderr, "MANTIS_IMPORT_DATABASE_URL with search_path=MANTIS_APPLICATION_SCHEMA is required")
+			return 1
+		}
+		pool, err := pgxpool.NewWithConfig(ctx, cfg)
 		if err != nil {
 			return 1
 		}

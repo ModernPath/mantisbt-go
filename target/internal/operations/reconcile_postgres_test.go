@@ -120,16 +120,21 @@ func TestReconcileManifestScenarioAndChecks(t *testing.T) {
 		}
 	}
 
+	histDigest := operations.CanonicalFieldDigest(map[string]any{
+		"tuples": []map[string]any{{"actor_id": actorRep, "event_type": "issue_created"}},
+	})
 	manifest := operations.ReconcileManifest{
 		SourceInstance: "legacy-1",
 		Entries: []operations.ReconcileEntry{
 			{Group: "actors", SourceKey: "101", TargetID: actorRep, Disposition: operations.DispositionImported},
 			{Group: "actors", SourceKey: "102", Disposition: operations.DispositionExcluded},
+			{Group: "actors", SourceKey: "103", Disposition: operations.DispositionArchived},
+			{Group: "actors", SourceKey: "104", Disposition: operations.DispositionHeld},
 			{Group: "projects", SourceKey: "11", TargetID: projID, Disposition: operations.DispositionImported, FieldDigest: operations.CanonicalFieldDigest(map[string]any{"name": "Proj 1", "enabled": true, "is_public": false})},
 			{Group: "memberships", SourceKey: "11:101", TargetID: projID + ":" + actorRep, Disposition: operations.DispositionImported, RoleLevel: &role25},
 			{Group: "issues", SourceKey: "501", TargetID: issPub, Disposition: operations.DispositionImported, FieldDigest: operations.CanonicalFieldDigest(map[string]any{"summary": "Pub", "description": "D", "status": "new", "visibility": "public"})},
 			{Group: "issues", SourceKey: "502", TargetID: issPriv, Disposition: operations.DispositionImported, FieldDigest: operations.CanonicalFieldDigest(map[string]any{"summary": "Priv", "description": "D", "status": "new", "visibility": "private"})},
-			{Group: "history", SourceKey: "501", TargetID: issPub, Disposition: operations.DispositionImported, Cardinality: &histCount},
+			{Group: "history", SourceKey: "501", TargetID: issPub, Disposition: operations.DispositionImported, Cardinality: &histCount, FieldDigest: histDigest},
 			{Group: "attachments", SourceKey: "901", TargetID: attID, Disposition: operations.DispositionImported, FileSHA256: attSHA},
 		},
 	}
@@ -151,8 +156,16 @@ func TestReconcileManifestScenarioAndChecks(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Reconcile break: %v", err)
 	}
-	if repBreak.OK || len(repBreak.Mismatches) != 1 || repBreak.Mismatches[0].Kind != "sha256_mismatch" {
-		t.Fatalf("expected sha256_mismatch, got %+v", repBreak)
+	if repBreak.OK || len(repBreak.Mismatches) != 1 || repBreak.Mismatches[0].Kind != "sha256_mismatch" || repBreak.Mismatches[0].SourceKey != "901" || repBreak.Mismatches[0].TargetID != attID {
+		t.Fatalf("expected sha256_mismatch naming key 901/%s, got %+v", attID, repBreak)
+	}
+
+	// 2b. Break test: ordered history digest mismatch fails.
+	brokenHist := manifest
+	brokenHist.Entries = append([]operations.ReconcileEntry(nil), manifest.Entries...)
+	brokenHist.Entries[8].FieldDigest = strings.Repeat("f", 64)
+	if repH, err := operations.Reconcile(ctx, pool, brokenHist); err != nil || repH.OK || len(repH.Mismatches) != 1 || repH.Mismatches[0].Kind != "digest_mismatch" {
+		t.Fatalf("expected ordered history digest_mismatch, got %+v err=%v", repH, err)
 	}
 
 	// 3. Protected visibility check: actorRep reads private issue; revoked actorRev gets ErrIssueUnavailable.

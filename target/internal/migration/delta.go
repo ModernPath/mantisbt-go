@@ -37,6 +37,7 @@ type DeltaPorts interface {
 	Ports
 	DeleteEntity(ctx context.Context, tx pgx.Tx, group, targetID string) error
 	UpdateEntity(ctx context.Context, tx pgx.Tx, op DeltaOp) error
+	InsertEntity(ctx context.Context, tx pgx.Tx, op DeltaOp) error
 }
 
 // ApplyDelta executes a cutover final-delta operation list in dependency order
@@ -85,8 +86,7 @@ func ApplyDelta(ctx context.Context, pool *pgxpool.Pool, ports DeltaPorts, runID
 		case DeltaUpdate:
 			opErr = ports.UpdateEntity(ctx, tx, op)
 		case DeltaInsert:
-			// Insert operations in delta reuse UpdateEntity/Insert ports via TargetID/Summary.
-			opErr = ports.UpdateEntity(ctx, tx, op)
+			opErr = ports.InsertEntity(ctx, tx, op)
 		default:
 			opErr = fmt.Errorf("unknown delta action %q", op.Action)
 		}

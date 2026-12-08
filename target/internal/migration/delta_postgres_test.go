@@ -36,6 +36,17 @@ func (stubDeltaPorts) UpdateEntity(ctx context.Context, tx pgx.Tx, op migration.
 	return nil
 }
 
+func (stubDeltaPorts) InsertEntity(ctx context.Context, tx pgx.Tx, op migration.DeltaOp) error {
+	if op.Group == migration.GroupIssues {
+		_, err := tx.Exec(ctx, `
+			INSERT INTO issues (id, project_id, category_id, reporter_id, summary, description, steps, additional_information, status, resolution, visibility)
+			SELECT $1::uuid, p.id, c.id, 'a1', $2, 'd', '', '', 'new', 'open', 'public'
+			FROM projects p JOIN project_categories c ON c.project_id=p.id LIMIT 1`, op.TargetID, op.Summary)
+		return err
+	}
+	return nil
+}
+
 func openDeltaTestPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
 	dsn := os.Getenv("MANTIS_TEST_DATABASE_URL")
@@ -101,6 +112,7 @@ func TestFinalDeltaOrderResumeAndBreak(t *testing.T) {
 		catID  = "50000000-0000-4000-8000-000000000003"
 		issDel = "50000000-0000-4000-8000-000000000004"
 		issUpd = "50000000-0000-4000-8000-000000000005"
+		issIns = "50000000-0000-4000-8000-000000000006"
 	)
 
 	for _, stmt := range []struct {
@@ -128,10 +140,15 @@ func TestFinalDeltaOrderResumeAndBreak(t *testing.T) {
 	ops := []migration.DeltaOp{
 		{Action: migration.DeltaUpdate, Group: migration.GroupIssues, SourceKey: "2", TargetID: issUpd, Summary: "After"},
 		{Action: migration.DeltaDelete, Group: migration.GroupIssues, SourceKey: "1", TargetID: issDel},
+		{Action: migration.DeltaInsert, Group: migration.GroupIssues, SourceKey: "3", TargetID: issIns, Summary: "Inserted"},
 	}
 	applied, err := migration.ApplyDelta(ctx, pool, stubDeltaPorts{}, runID, ops)
-	if err != nil || applied != 2 {
+	if err != nil || applied != 3 {
 		t.Fatalf("ApplyDelta: applied=%d err=%v", applied, err)
+	}
+	// Clean resume with no remaining ops -> applied=0, err=nil.
+	if resApplied, err := migration.ApplyDelta(ctx, pool, stubDeltaPorts{}, runID, ops); err != nil || resApplied != 0 {
+		t.Fatalf("clean resume: applied=%d err=%v", resApplied, err)
 	}
 
 	// Tamper checkpoint digest -> ErrTamperedCheckpoint on resume.

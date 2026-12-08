@@ -1,35 +1,95 @@
 package operations_test
 
 import (
+	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"net/url"
 	"os"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"mantisbtmodern.local/pilot/internal/operations"
 )
 
 func TestCutoverExpansionReadinessGates(t *testing.T) {
-	_ = openOpsTestPool(t)
 	dsn := os.Getenv("MANTIS_TEST_DATABASE_URL")
 	if dsn == "" {
 		dsn = os.Getenv("MANTIS_PILOT_PG_DSN")
 	}
-	cfg, err := pgxpool.ParseConfig(dsn)
+	if dsn == "" {
+		t.Skip("requires MANTIS_TEST_DATABASE_URL or MANTIS_PILOT_PG_DSN")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	admin, err := pgx.Connect(ctx, dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg.ConnConfig.RuntimeParams["search_path"] = "public"
-	ctx := context.Background()
-	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	defer admin.Close(context.Background())
+
+	var nonce [6]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		t.Fatal(err)
+	}
+	schema := "cutover_gate_" + hex.EncodeToString(nonce[:])
+	owner, runtime := schema+"_owner", schema+"_app"
+	qSchema := pgx.Identifier{schema}.Sanitize()
+	qOwner := pgx.Identifier{owner}.Sanitize()
+	qRuntime := pgx.Identifier{runtime}.Sanitize()
+	t.Cleanup(func() {
+		admin.Exec(context.Background(), "DROP SCHEMA IF EXISTS "+qSchema+" CASCADE; DROP ROLE IF EXISTS "+qRuntime+"; DROP ROLE IF EXISTS "+qOwner, pgx.QueryExecModeSimpleProtocol)
+	})
+	for _, stmt := range []string{
+		"CREATE ROLE " + qOwner + " LOGIN",
+		"CREATE ROLE " + qRuntime + " LOGIN",
+		"CREATE SCHEMA " + qSchema + " AUTHORIZATION " + qOwner,
+		"GRANT USAGE ON SCHEMA " + qSchema + " TO " + qRuntime,
+	} {
+		if _, err := admin.Exec(ctx, stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	base, err := url.Parse(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := base.Query()
+	q.Set("search_path", schema)
+	base.RawQuery = q.Encode()
+	base.User = url.User(owner)
+	ownerDSN := base.String()
+	base.User = url.User(runtime)
+	runtimeDSN := base.String()
+
+	var migOut bytes.Buffer
+	if err := operations.RunMigration(ctx, &migOut, "apply", ownerDSN, schema); err != nil {
+		t.Fatalf("RunMigration apply: %v\n%s", err, migOut.String())
+	}
+
+	ownerConn, err := pgx.Connect(ctx, ownerDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ownerConn.Exec(ctx, "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA "+qSchema+" TO "+qRuntime+"; REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLE "+qSchema+".schema_migrations FROM "+qRuntime); err != nil {
+		ownerConn.Close(context.Background())
+		t.Fatal(err)
+	}
+	ownerConn.Close(context.Background())
+
+	pool, err := pgxpool.New(ctx, runtimeDSN)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer pool.Close()
 
 	// Empty migration_exceptions + valid schema -> CanExpand == true.
-	res, err := operations.CanExpand(ctx, pool, "public")
+	res, err := operations.CanExpand(ctx, pool, schema)
 	if err != nil {
 		t.Fatalf("CanExpand clean: %v", err)
 	}
@@ -49,7 +109,7 @@ func TestCutoverExpansionReadinessGates(t *testing.T) {
 		VALUES ($1::uuid, 'legacy-1', 'issues', '999', 'conflict', 'held', now())`, runID); err != nil {
 		t.Fatalf("seed exception: %v", err)
 	}
-	resBlocked, err := operations.CanExpand(ctx, pool, "public")
+	resBlocked, err := operations.CanExpand(ctx, pool, schema)
 	if err != nil {
 		t.Fatalf("CanExpand blocked: %v", err)
 	}

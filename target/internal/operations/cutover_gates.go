@@ -26,7 +26,7 @@ func CanExpand(ctx context.Context, pool *pgxpool.Pool, expectedSchema string) (
 	}
 	defer tx.Rollback(ctx)
 
-	if err := CheckSchema(ctx, tx, expectedSchema); err != nil {
+	if err := CheckRuntime(ctx, tx, expectedSchema); err != nil {
 		return res, nil
 	}
 	res.RuntimeReady = true

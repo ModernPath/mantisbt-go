@@ -94,7 +94,11 @@ func ExportArchive(ctx context.Context, pool *pgxpool.Pool, dispositions Archive
 		},
 		{
 			"plugin_config", "plugin_config.json", dispositions.PluginConfig,
-			`SELECT jsonb_build_object('basename', basename, 'enabled', enabled, 'priority', priority, 'protected', protected) FROM mantis_plugin_table ORDER BY basename ASC`,
+			`SELECT jsonb_build_object('kind', 'plugin', 'basename', basename, 'enabled', enabled, 'priority', priority, 'protected', protected) FROM mantis_plugin_table ORDER BY basename ASC`,
+		},
+		{
+			"config", "config.json", dispositions.PluginConfig,
+			`SELECT jsonb_build_object('config_id', config_id, 'project_id', project_id, 'user_id', user_id, 'type', type, 'value', value) FROM mantis_config_table ORDER BY config_id ASC, project_id ASC, user_id ASC`,
 		},
 	}
 

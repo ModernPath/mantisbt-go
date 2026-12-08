@@ -101,6 +101,9 @@ func (s *Server) changeIssueNoteVisibility(w http.ResponseWriter, r *http.Reques
 		writeIssueError(w, http.StatusForbidden, "invalid_origin")
 		return
 	}
+	if !s.allowMutation(w, actor) {
+		return
+	}
 	form, status := readVersionedNoteForm(w, r, "visibility")
 	if status != 0 {
 		writeIssueError(w, status, "invalid_note_form")

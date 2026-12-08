@@ -70,6 +70,9 @@ func (s *Server) uploadIssueAttachments(w http.ResponseWriter, r *http.Request, 
 		writeIssueError(w, http.StatusForbidden, "invalid_origin")
 		return
 	}
+	if !s.allowMutation(w, actor) {
+		return
+	}
 	if r.URL.RawQuery != "" || r.URL.ForceQuery {
 		writeIssueError(w, http.StatusBadRequest, "invalid_attachment_upload")
 		return

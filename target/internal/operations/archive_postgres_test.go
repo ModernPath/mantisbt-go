@@ -64,6 +64,7 @@ func TestArchiveBundleExportVerifyAndTamper(t *testing.T) {
 		`INSERT INTO mantis_sponsorship_table (id, bug_id, user_id, amount, paid, date_submitted) VALUES (1, 50, 2, 100, true, 1700000001)`,
 		`INSERT INTO mantis_project_file_table (id, project_id, title, filename, filesize, content, date_added) VALUES (1, 10, 'Spec', 'spec.pdf', 42, '\x0102'::bytea, 1700000002)`,
 		`INSERT INTO mantis_plugin_table (basename, enabled, priority, protected) VALUES ('MantisGraph', true, 3, false)`,
+		`INSERT INTO mantis_config_table (config_id, project_id, user_id, type, value) VALUES ('show_version', 0, 0, 1, '1')`,
 	} {
 		if _, err := pool.Exec(ctx, stmt); err != nil {
 			t.Fatalf("seed legacy row: %v", err)
@@ -81,11 +82,31 @@ func TestArchiveBundleExportVerifyAndTamper(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ExportArchive: %v", err)
 	}
-	if len(manifest.Files) != 4 {
-		t.Fatalf("expected 4 archive files, got %d", len(manifest.Files))
+	if len(manifest.Files) != 5 {
+		t.Fatalf("expected 5 archive files, got %d", len(manifest.Files))
 	}
 	if err := operations.VerifyArchive(outDir); err != nil {
 		t.Fatalf("VerifyArchive clean: %v", err)
+	}
+
+	// Determinism: second export produces identical manifest digests.
+	outDir2 := filepath.Join(t.TempDir(), "archive2")
+	manifest2, err := operations.ExportArchive(ctx, pool, disp, outDir2)
+	if err != nil || len(manifest2.Files) != len(manifest.Files) || manifest2.Files[0].SHA256 != manifest.Files[0].SHA256 {
+		t.Fatalf("determinism check failed: m1=%+v m2=%+v err=%v", manifest, manifest2, err)
+	}
+
+	// Invalid disposition -> ErrArchiveInvalidDisposition.
+	if _, err := operations.ExportArchive(ctx, pool, operations.ArchiveDispositions{News: "unknown"}, outDir2); !errors.Is(err, operations.ErrArchiveInvalidDisposition) {
+		t.Fatalf("expected ErrArchiveInvalidDisposition, got %v", err)
+	}
+
+	// Missing file -> ErrArchiveMissingFile.
+	if err := os.Remove(filepath.Join(outDir2, "config.json")); err != nil {
+		t.Fatalf("remove config.json: %v", err)
+	}
+	if err := operations.VerifyArchive(outDir2); !errors.Is(err, operations.ErrArchiveMissingFile) {
+		t.Fatalf("expected ErrArchiveMissingFile, got %v", err)
 	}
 
 	// Tamper with news.json -> VerifyArchive detects mismatch.

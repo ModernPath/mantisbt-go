@@ -147,6 +147,9 @@ func (s *Server) removeIssueAttachment(w http.ResponseWriter, r *http.Request, i
 		writeIssueError(w, http.StatusUnauthorized, "session_required")
 		return
 	}
+	if !s.allowMutation(w, actor) {
+		return
+	}
 	state, err := h.service.RemoveAttachment(r.Context(), actor, issue, file, proof)
 	if err != nil {
 		writeAttachmentRemovalError(w, err)

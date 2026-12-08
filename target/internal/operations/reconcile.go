@@ -129,8 +129,8 @@ func Reconcile(ctx context.Context, pool *pgxpool.Pool, manifest ReconcileManife
 		}
 	}
 
-	// Reverse direction: ensure no unexpected target rows exist for imported groups.
-	for _, grp := range []string{"projects", "issues", "attachments"} {
+	// Reverse direction: ensure no unexpected target rows exist for all imported groups.
+	for _, grp := range []string{"actors", "projects", "memberships", "issues", "history", "relationships", "filters", "attachments"} {
 		if err := checkUnexpectedTargetRows(ctx, tx, grp, expectedImported[grp], &report); err != nil {
 			return report, err
 		}
@@ -203,13 +203,32 @@ func verifyImportedEntry(ctx context.Context, tx pgx.Tx, e ReconcileEntry, repor
 			}
 		}
 	case "history":
-		var count int
-		err := tx.QueryRow(ctx, `SELECT count(*) FROM issue_history WHERE issue_id=$1::uuid`, e.TargetID).Scan(&count)
+		rows, err := tx.Query(ctx, `SELECT actor_id, event_type FROM issue_history WHERE issue_id=$1::uuid ORDER BY id ASC`, e.TargetID)
 		if err != nil {
 			return err
 		}
-		if e.Cardinality != nil && count != *e.Cardinality {
-			report.Mismatches = append(report.Mismatches, ReconcileMismatch{Group: e.Group, SourceKey: e.SourceKey, TargetID: e.TargetID, Kind: "cardinality_mismatch", Detail: fmt.Sprintf("history count got %d want %d", count, *e.Cardinality)})
+		var tuples []map[string]any
+		for rows.Next() {
+			var actorID, eventType string
+			if err := rows.Scan(&actorID, &eventType); err != nil {
+				rows.Close()
+				return err
+			}
+			tuples = append(tuples, map[string]any{"actor_id": actorID, "event_type": eventType})
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return err
+		}
+		rows.Close()
+		if e.Cardinality != nil && len(tuples) != *e.Cardinality {
+			report.Mismatches = append(report.Mismatches, ReconcileMismatch{Group: e.Group, SourceKey: e.SourceKey, TargetID: e.TargetID, Kind: "cardinality_mismatch", Detail: fmt.Sprintf("history count got %d want %d", len(tuples), *e.Cardinality)})
+		}
+		if e.FieldDigest != "" {
+			got := canonicalDigest(map[string]any{"tuples": tuples})
+			if got != e.FieldDigest {
+				report.Mismatches = append(report.Mismatches, ReconcileMismatch{Group: e.Group, SourceKey: e.SourceKey, TargetID: e.TargetID, Kind: "digest_mismatch", Detail: fmt.Sprintf("ordered history digest got %s want %s", got, e.FieldDigest)})
+			}
 		}
 	case "relationships":
 		var count int
@@ -259,15 +278,22 @@ func verifyImportedEntry(ctx context.Context, tx pgx.Tx, e ReconcileEntry, repor
 }
 
 func checkUnexpectedTargetRows(ctx context.Context, tx pgx.Tx, group string, expected map[string]bool, report *ReconcileReport) error {
-	if len(expected) == 0 {
-		return nil
-	}
 	var query string
 	switch group {
+	case "actors":
+		query = `SELECT actor_id FROM legacy_actor_aliases`
 	case "projects":
 		query = `SELECT id::text FROM projects`
+	case "memberships":
+		query = `SELECT project_id::text || ':' || actor_id FROM project_members`
 	case "issues":
 		query = `SELECT id::text FROM issues`
+	case "history":
+		query = `SELECT DISTINCT issue_id::text FROM issue_history`
+	case "relationships":
+		query = `SELECT DISTINCT source_issue_id::text FROM issue_relationships`
+	case "filters":
+		query = `SELECT id::text FROM workspace_named_filters`
 	case "attachments":
 		query = `SELECT id::text FROM issue_attachments`
 	default:
@@ -284,7 +310,7 @@ func checkUnexpectedTargetRows(ctx context.Context, tx pgx.Tx, group string, exp
 		if err := rows.Scan(&id); err != nil {
 			return err
 		}
-		if !expected[id] {
+		if expected == nil || !expected[id] {
 			unexpected = append(unexpected, id)
 		}
 	}

@@ -111,6 +111,9 @@ func (s *Server) apiTokens(w http.ResponseWriter, r *http.Request, revoke bool) 
 		http.Error(w, "Your account is protected: API tokens cannot be viewed or changed.", http.StatusForbidden)
 		return
 	}
+	if r.Method == http.MethodPost && !s.allowMutation(w, actorID) {
+		return
+	}
 	switch {
 	case revoke:
 		s.revokeAPIToken(w, r, actorID, form)
