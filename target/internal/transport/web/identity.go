@@ -53,6 +53,7 @@ type Server struct {
 	issueRelationships   *issueRelationshipHandler
 	issueEdit            *issueEditHandler
 	tokens               TokenSettings
+	tags                 TagStore
 	projectAdmin         projects.GovernanceReader
 	projectMembership    projects.MembershipService
 	projectMetadata      projects.MetadataService
@@ -159,6 +160,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if rawID, found := issueDetailSegment(r.RequestURI); found {
 		s.issueDetail(w, r, rawID)
+		return
+	}
+	if s.handleTagsRoute(w, r) {
 		return
 	}
 	path := r.URL.EscapedPath()
