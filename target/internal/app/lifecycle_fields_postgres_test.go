@@ -92,10 +92,10 @@ func TestProjectLifecycleFieldsValidationPostgres(t *testing.T) {
 
 	policies := IssueMovePolicies{Reader: projectstore.New(pool)}
 
-	// 1. Verified empty policy allows Resolve and Close; unverified project policy denies even with no definitions.
+	// 1. Missing or unverified project policy returns LifecycleFieldsUnverified (fail-closed); verified empty policy allows Resolve.
 	dec, err := policies.CheckLifecycleFields(ctx, pool, "bob", projID, issID, projects.LifecycleFieldsResolve)
-	if err != nil || dec != projects.LifecycleFieldsAllowed {
-		t.Fatalf("empty policy Resolve = %v, err=%v", dec, err)
+	if err != nil || dec != projects.LifecycleFieldsUnverified {
+		t.Fatalf("missing policy Resolve = %v, err=%v", dec, err)
 	}
 	if _, err := pool.Exec(ctx, `INSERT INTO project_lifecycle_field_policies (project_id, policy_verified) VALUES ($1::uuid, false)`, projID); err != nil {
 		t.Fatalf("insert unverified policy: %v", err)
@@ -103,8 +103,11 @@ func TestProjectLifecycleFieldsValidationPostgres(t *testing.T) {
 	if dec, err := policies.CheckLifecycleFields(ctx, pool, "bob", projID, issID, projects.LifecycleFieldsResolve); err != nil || dec != projects.LifecycleFieldsUnverified {
 		t.Fatalf("unverified empty policy Resolve = %v, err=%v", dec, err)
 	}
-	if _, err := pool.Exec(ctx, `DELETE FROM project_lifecycle_field_policies WHERE project_id=$1::uuid`, projID); err != nil {
-		t.Fatalf("delete unverified policy: %v", err)
+	if _, err := pool.Exec(ctx, `UPDATE project_lifecycle_field_policies SET policy_verified=true WHERE project_id=$1::uuid`, projID); err != nil {
+		t.Fatalf("verify policy: %v", err)
+	}
+	if dec, err := policies.CheckLifecycleFields(ctx, pool, "bob", projID, issID, projects.LifecycleFieldsResolve); err != nil || dec != projects.LifecycleFieldsAllowed {
+		t.Fatalf("verified empty policy Resolve = %v, err=%v", dec, err)
 	}
 
 	// 2. Add required string, integer, enum fields; missing values deny Resolve.
@@ -248,6 +251,9 @@ func TestProjectLifecycleFieldsLegacySyncAndLimitPostgres(t *testing.T) {
 	}
 
 	// 2. Up to 64 active definitions are allowed (exercising FOR SHARE inside a tx); > 64 active definitions yield LifecycleFieldsUnverified.
+	if _, err := pool.Exec(ctx, `INSERT INTO project_lifecycle_field_policies (project_id, policy_verified) VALUES ($1::uuid, true)`, projID); err != nil {
+		t.Fatalf("verify policy: %v", err)
+	}
 	for i := 2; i < 64; i++ {
 		key := fmt.Sprintf("extra_%02d", i)
 		if _, err := pool.Exec(ctx, `INSERT INTO project_lifecycle_field_definitions (project_id, field_key, label, field_type) VALUES ($1::uuid, $2, $2, 'string')`, projID, key); err != nil {

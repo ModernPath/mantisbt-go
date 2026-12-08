@@ -62,6 +62,9 @@ func ValidateLifecycleFieldValue(def LifecycleFieldDef, raw string) (string, err
 		}
 		return raw, nil
 	case "enum":
+		if len(def.EnumOptions) == 0 {
+			return "", ErrLifecycleFieldUnverified
+		}
 		if !slices.Contains(def.EnumOptions, raw) {
 			return "", ErrLifecycleFieldInvalid
 		}

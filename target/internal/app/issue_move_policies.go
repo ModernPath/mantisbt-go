@@ -30,10 +30,12 @@ func (p IssueMovePolicies) CheckLifecycleFields(ctx context.Context, query proje
 		policySQL += ` FOR SHARE`
 	}
 	if err := query.QueryRow(ctx, policySQL, projectID).Scan(&policyVerified); err != nil {
-		if !errors.Is(err, pgx.ErrNoRows) {
-			return projects.LifecycleFieldsUnverified, err
+		if errors.Is(err, pgx.ErrNoRows) {
+			return projects.LifecycleFieldsUnverified, nil
 		}
-	} else if !policyVerified {
+		return projects.LifecycleFieldsUnverified, err
+	}
+	if !policyVerified {
 		return projects.LifecycleFieldsUnverified, nil
 	}
 	if action != projects.LifecycleFieldsResolve && action != projects.LifecycleFieldsClose {
@@ -68,16 +70,19 @@ func (p IssueMovePolicies) CheckLifecycleFields(ctx context.Context, query proje
 		if activeCount > 64 {
 			return projects.LifecycleFieldsUnverified, nil
 		}
-		required := (action == projects.LifecycleFieldsResolve && def.RequiredOnResolve) ||
-			(action == projects.LifecycleFieldsClose && def.RequiredOnClose)
-		if !required {
-			continue
-		}
 		if err := json.Unmarshal(enumRaw, &def.EnumOptions); err != nil {
 			return projects.LifecycleFieldsUnverified, nil
 		}
 		if !def.PolicyVerified {
 			return projects.LifecycleFieldsUnverified, nil
+		}
+		if def.FieldType == "enum" && len(def.EnumOptions) == 0 {
+			return projects.LifecycleFieldsUnverified, nil
+		}
+		required := (action == projects.LifecycleFieldsResolve && def.RequiredOnResolve) ||
+			(action == projects.LifecycleFieldsClose && def.RequiredOnClose)
+		if !required {
+			continue
 		}
 		if val == nil {
 			denied = true
@@ -140,11 +145,20 @@ func (p IssueMovePolicies) SaveIssueLifecycleFieldValues(ctx context.Context, tx
 			return err
 		}
 		if legacyFieldID != nil {
-			if _, err := tx.Exec(ctx, `INSERT INTO issue_custom_filter_values (issue_id, legacy_field_id, value)
-				VALUES ($1::uuid, $2, $3)
-				ON CONFLICT (issue_id, legacy_field_id) DO UPDATE SET value=EXCLUDED.value, choices=NULL, epoch_date=NULL`,
-				issueID, *legacyFieldID, clean); err != nil {
-				return err
+			if def.FieldType == "enum" {
+				if _, err := tx.Exec(ctx, `INSERT INTO issue_custom_filter_values (issue_id, legacy_field_id, choices)
+					VALUES ($1::uuid, $2, ARRAY[$3]::text[])
+					ON CONFLICT (issue_id, legacy_field_id) DO UPDATE SET value=NULL, choices=EXCLUDED.choices, epoch_date=NULL`,
+					issueID, *legacyFieldID, clean); err != nil {
+					return err
+				}
+			} else {
+				if _, err := tx.Exec(ctx, `INSERT INTO issue_custom_filter_values (issue_id, legacy_field_id, value)
+					VALUES ($1::uuid, $2, $3)
+					ON CONFLICT (issue_id, legacy_field_id) DO UPDATE SET value=EXCLUDED.value, choices=NULL, epoch_date=NULL`,
+					issueID, *legacyFieldID, clean); err != nil {
+					return err
+				}
 			}
 		}
 	}
