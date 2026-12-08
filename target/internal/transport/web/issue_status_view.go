@@ -57,5 +57,32 @@ const issueLifecycleScript = `<script>
       submit.disabled = false;
     }
   });
+  const closeForm = document.getElementById("issue-close-form");
+  if (closeForm) {
+    const closeBtn = closeForm.querySelector("button[type=submit]");
+    const closeMsg = closeForm.querySelector("[role=alert]");
+    closeBtn.disabled = false;
+    closeForm.addEventListener("submit", async event => {
+      event.preventDefault();
+      closeBtn.disabled = true;
+      closeMsg.textContent = "";
+      try {
+        const response = await fetch(closeForm.action, {
+          method: "PATCH",
+          headers: {"Content-Type": "application/json", "X-Issue-Lifecycle-Proof": closeForm.dataset.proof},
+          body: JSON.stringify({revision: Number(closeForm.dataset.revision), action: "close"}),
+        });
+        if (response.ok) {
+          window.location.reload();
+          return;
+        }
+        closeMsg.textContent = response.status === 409 ? "This issue changed. Reload it to view the current actions." : "This issue could not be closed.";
+      } catch {
+        closeMsg.textContent = "The outcome could not be confirmed. Reload the issue to check its current status.";
+      } finally {
+        closeBtn.disabled = false;
+      }
+    });
+  }
 })();
 </script>`

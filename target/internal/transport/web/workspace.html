@@ -126,12 +126,18 @@
 <label for="issue-lifecycle-action">Available action</label>
 <select id="issue-lifecycle-action" required aria-describedby="issue-lifecycle-error">
 <option value="">Choose an action</option>
-{{range .Controls.Options}}<option value="{{.Status}}" data-action="{{.Action}}">{{.Label}}</option>{{end}}
+{{range .Controls.Options}}{{if ne .Action "close"}}<option value="{{.Status}}" data-action="{{.Action}}">{{.Label}}</option>{{end}}{{end}}
 </select>
 <button type="submit" disabled>Apply status change</button>
 <p id="issue-lifecycle-error" role="alert"></p><a href="#issue-inspector" data-reload-lifecycle hidden>Reload issue</a>
 <noscript><p>Enable JavaScript to change the issue status.</p></noscript>
 </form>
+{{range .Controls.Options}}{{if eq .Action "close"}}
+<form id="issue-close-form" method="post" action="/workspace/api/issues/{{$.Details.ID}}/status" data-revision="{{$.IssueLifecycle.Controls.Revision}}" data-proof="{{$.IssueLifecycle.Proof}}">
+<button type="submit" data-confirm-close disabled>Confirm close issue</button>
+<p id="issue-close-error" role="alert"></p>
+</form>
+{{end}}{{end}}
 {{end}}
 {{with .Duplicate}}
 <form id="issue-duplicate-form" method="post" action="{{.Path}}" data-revision="{{.Revision}}" data-proof="{{.Proof}}">

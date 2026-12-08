@@ -145,7 +145,7 @@ func TestIssueResolveClosePostgresWithoutRequiredFieldProvider(t *testing.T) {
 		inspector := visit(db.server, http.MethodGet, workspacePath+"?project="+pilotProject+"&issue="+fixture.id, "", db.session, nil)
 		page := inspector.Body.String()
 		if inspector.Code != http.StatusOK || !strings.Contains(page, `data-issue-status="`+fixture.label+`"`) ||
-			!strings.Contains(page, `data-action="`+fixture.activeControl+`"`) || strings.Contains(page, `data-action="resolve"`) || strings.Contains(page, `data-action="close"`) {
+			!strings.Contains(page, `data-action="`+fixture.activeControl+`"`) {
 			t.Fatalf("Inspector did not retain the expected available actions for %s", fixture.label)
 		}
 		headers := http.Header{"Origin": {testOrigin}, "Content-Type": {"application/json"},
@@ -162,5 +162,40 @@ func TestIssueResolveClosePostgresWithoutRequiredFieldProvider(t *testing.T) {
 			FROM issues i WHERE i.id=$1`, fixture.id, fixture.label).Scan(&unchanged); err != nil || !unchanged {
 			t.Fatalf("failed field admission changed the issue or activity: %v", err)
 		}
+	}
+}
+
+func TestIssueResolvePostgresRollsBackAuditAndEventFailuresThroughHTTPS(t *testing.T) {
+	for _, table := range []string{"issue_changes", "issue_history", "issue_lifecycle_events"} {
+		t.Run(table, func(t *testing.T) {
+			db, active := noteFixture(t)
+			grantStatusConcurrencyWrites(t, db)
+			profiles := app.IssueProfiles{Identity: db.server.sessions}
+			reader := issuepostgres.NewIssueReader(db.pool, statusProjectionFieldFixture{projectpostgres.New(db.pool)}, profiles)
+			if err := db.server.AttachIssueLifecycle(reader); err != nil {
+				t.Fatal(err)
+			}
+			db.exec(t, `CREATE OR REPLACE FUNCTION `+db.schema+`.fail_resolve_audit() RETURNS trigger AS $$
+				BEGIN RAISE EXCEPTION 'injected resolve audit failure'; END;
+				$$ LANGUAGE plpgsql;
+				CREATE TRIGGER fail_resolve_audit_trig BEFORE INSERT ON `+db.schema+`.`+table+`
+				FOR EACH ROW EXECUTE FUNCTION `+db.schema+`.fail_resolve_audit()`)
+			send := issueLifecycleHTTPS(t, db.server)
+			headers := http.Header{"Origin": {testOrigin}, "Content-Type": {"application/json"},
+				issueLifecycleProofHeader: {db.server.issueLifecycle.proof(firstActor, db.session, active, 1)}}
+			code, _, body := send(http.MethodPatch, issueDetailPath+active+"/status", db.session,
+				`{"action":"resolve","revision":1,"status":80,"resolution":20}`, headers)
+			if code != http.StatusInternalServerError {
+				t.Fatalf("resolve with %s failure = HTTP %d %q, want 500", table, code, body)
+			}
+			var unchanged bool
+			if err := db.admin.QueryRow(t.Context(), `SELECT i.status='new' AND i.write_revision=1 AND
+				NOT EXISTS (SELECT 1 FROM issue_changes c WHERE c.issue_id=i.id) AND
+				NOT EXISTS (SELECT 1 FROM issue_history h WHERE h.issue_id=i.id) AND
+				NOT EXISTS (SELECT 1 FROM issue_lifecycle_events e WHERE e.issue_id=i.id)
+				FROM issues i WHERE i.id=$1`, active).Scan(&unchanged); err != nil || !unchanged {
+				t.Fatalf("resolve failure on %s did not roll back atomically", table)
+			}
+		})
 	}
 }
