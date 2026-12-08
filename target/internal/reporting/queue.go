@@ -17,9 +17,10 @@ var (
 )
 
 type Request struct {
-	Actor, Project, Issue, Session string
-	View, Filter, Search, Status   string
-	Page                           int64
+	Actor, Project, Issue, Session             string
+	View, Filter, Search, Status               string
+	Category, Severity                         string
+	Page                                       int64
 	ExplicitPage                   bool
 	Compatibility                  *CompatibilityFilter
 	RawQueryBytes                  int

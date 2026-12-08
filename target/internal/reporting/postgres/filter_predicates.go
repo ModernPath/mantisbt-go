@@ -38,6 +38,12 @@ func ordinaryPredicate(filter reporting.OrdinaryFilter, next int) (string, []any
 	if filter.Status != "" {
 		conditions = append(conditions, "i.status="+b.bind(filter.Status))
 	}
+	if filter.Category != "" {
+		conditions = append(conditions, "COALESCE(c.name,'')="+b.bind(filter.Category))
+	}
+	if filter.Severity != "" {
+		conditions = append(conditions, "i.severity::text="+b.bind(filter.Severity))
+	}
 	if id.IsCanonical(filter.Query) {
 		conditions = append(conditions, "i.id="+b.bind(filter.Query)+"::uuid")
 	} else {

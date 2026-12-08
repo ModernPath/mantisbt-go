@@ -169,12 +169,12 @@ func (r *QueueReader) readFilter(ctx context.Context, tx pgx.Tx, req reporting.R
 		}
 	}
 	if req.View == "" {
-		filter.Limit = reporting.OrdinaryPageSize
+		filter.Limit = effectiveScopedPageSize(ctx, tx, req.Project, reporting.OrdinaryPageSize)
 		filter.Order = "i.created_at DESC"
 		filter.OrderArgs = nil
 	} else {
 		if filter.Limit == 0 {
-			filter.Limit = reporting.OrdinaryPageSize
+			filter.Limit = effectiveScopedPageSize(ctx, tx, req.Project, reporting.OrdinaryPageSize)
 		}
 		if filter.Order == "" {
 			filter.Order = "i.updated_at DESC"
@@ -197,4 +197,25 @@ func settings(ctx context.Context, tx pgx.Tx, actor, projectID string) (reportin
 	}
 	result.Columns = columns
 	return result.Normalize(), nil
+}
+
+func effectiveScopedPageSize(ctx context.Context, tx pgx.Tx, scope string, fallback int64) int64 {
+	if _, err := tx.Exec(ctx, "SAVEPOINT scoped_page_size"); err != nil {
+		return fallback
+	}
+	var pageSize int64
+	err := tx.QueryRow(ctx,
+		`SELECT page_size FROM scoped_reporting_settings WHERE scope IN ($1, '') ORDER BY (scope = $1) DESC LIMIT 1`,
+		scope,
+	).Scan(&pageSize)
+	if err != nil {
+		_, _ = tx.Exec(ctx, "ROLLBACK TO SAVEPOINT scoped_page_size")
+		_, _ = tx.Exec(ctx, "RELEASE SAVEPOINT scoped_page_size")
+		return fallback
+	}
+	_, _ = tx.Exec(ctx, "RELEASE SAVEPOINT scoped_page_size")
+	if pageSize <= 0 {
+		return fallback
+	}
+	return pageSize
 }

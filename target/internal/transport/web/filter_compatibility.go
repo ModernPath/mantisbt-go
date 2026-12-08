@@ -26,6 +26,7 @@ const (
 	filterActionsPath = "/workspace/filter-actions"
 	printPath         = "/workspace/print"
 	summaryPath       = "/workspace/summary"
+	summaryReportPath = "/workspace/reports/summary"
 )
 
 type CompatibilityFilterStore interface {
@@ -53,6 +54,14 @@ type compatibilityEndpoints struct {
 func (s *Server) AttachCompatibilityFilters(config reporting.FilterConfig, store CompatibilityFilterStore, reader CompatibilityReader) error {
 	if err := config.Validate(); err != nil {
 		return err
+	}
+	if ns, ok := store.(NamedViewStore); ok && s.namedViews == nil {
+		if err := s.AttachNamedViews(ns); err != nil {
+			return err
+		}
+	}
+	if exp, ok := reader.(CSVExporter); ok && s.csvExporter == nil {
+		s.AttachCSVExporter(exp)
 	}
 	endpoints := &compatibilityEndpoints{server: s, config: config, store: store, reader: reader}
 	if _, err := rand.Read(endpoints.secret[:]); err != nil {
@@ -113,7 +122,7 @@ func parseCompatibilityView(raw map[string][]string, req *reporting.Request) err
 func (h *compatibilityEndpoints) Parse(_ context.Context, raw map[string][]string, req *reporting.Request) error {
 	if len(raw["view"]) == 0 && len(raw["filter"]) == 0 {
 		filter, err := reporting.ParseOrdinaryFilter(raw)
-		req.Search, req.Status = filter.Query, filter.Status
+		req.Search, req.Status, req.Category, req.Severity = filter.Query, filter.Status, filter.Category, filter.Severity
 		return err
 	}
 	if len(raw["q"]) != 0 || len(raw["status"]) != 0 {
@@ -146,7 +155,7 @@ func (h *compatibilityEndpoints) route(w http.ResponseWriter, r *http.Request) b
 		} else {
 			h.actions(w, r)
 		}
-	case searchFilterPath, printPath, summaryPath:
+	case searchFilterPath, printPath, summaryPath, summaryReportPath:
 		if r.Method != http.MethodGet {
 			methodNotAllowed(w, "GET")
 		} else {
@@ -221,6 +230,8 @@ func (h *compatibilityEndpoints) read(w http.ResponseWriter, r *http.Request, pa
 		h.print(w, r, req)
 	case summaryPath:
 		h.summary(w, r, req, raw)
+	case summaryReportPath:
+		h.summaryReport(w, r, req, raw)
 	}
 }
 
@@ -532,9 +543,23 @@ func (h *compatibilityEndpoints) print(w http.ResponseWriter, r *http.Request, r
 	}{queue, queueURL(req, queue.Page, ""), path(queue.Previous), path(queue.Next)})
 }
 
+// SummaryReportReader provides multi-dimension summary breakdowns with project IDs for drill-through.
+// SR-360-0
+type SummaryReportReader interface {
+	ReadSummaryReport(context.Context, reporting.Request) ([]reporting.SummaryBreakdown, error)
+}
+
 var summaryFilterTemplate = template.Must(template.New("summary").Parse(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Issue summary</title></head>
 <body><main><h1>Issue summary</h1><h2>By status</h2><dl>{{range .}}{{if .Status}}<dt>{{.Status}}</dt><dd data-summary-status="{{.Status}}" data-open="{{.Open}}" data-resolved="{{.Resolved}}" data-closed="{{.Closed}}">{{.Total}}</dd>{{end}}{{end}}</dl>
 <h2>By project</h2><dl>{{range .}}{{if .Project}}<dt>{{.Project}}</dt><dd data-summary-project="{{.Project}}" data-open="{{.Open}}" data-resolved="{{.Resolved}}" data-closed="{{.Closed}}">{{.Total}}</dd>{{end}}{{end}}</dl></main>` + protectedHistory + `</body></html>`))
+
+var summaryReportTemplate = template.Must(template.New("summary-report").Parse(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Issue summary</title></head>
+<body><main><h1>Issue summary</h1>
+<h2>By status</h2><dl>{{range .Breakdowns}}{{if eq .Dimension "status"}}<dt><a href="/workspace?{{if $.Project}}project={{$.Project}}&{{end}}status={{.Key}}">{{.Label}}</a></dt><dd data-summary-status="{{.Label}}" data-open="{{.Open}}" data-resolved="{{.Resolved}}" data-closed="{{.Closed}}">{{.Total}}</dd>{{end}}{{end}}</dl>
+<h2>By project</h2><dl>{{range .Breakdowns}}{{if eq .Dimension "project"}}<dt><a href="/workspace?project={{.Key}}">{{.Label}}</a></dt><dd data-summary-project="{{.Label}}" data-project-id="{{.Key}}" data-open="{{.Open}}" data-resolved="{{.Resolved}}" data-closed="{{.Closed}}">{{.Total}}</dd>{{end}}{{end}}</dl>
+<h2>By category</h2><dl>{{range .Breakdowns}}{{if eq .Dimension "category"}}<dt><a href="/workspace?{{if $.Project}}project={{$.Project}}&{{end}}category={{.Key}}">{{.Label}}</a></dt><dd data-summary-category="{{.Label}}" data-open="{{.Open}}" data-resolved="{{.Resolved}}" data-closed="{{.Closed}}">{{.Total}}</dd>{{end}}{{end}}</dl>
+<h2>By severity</h2><dl>{{range .Breakdowns}}{{if eq .Dimension "severity"}}<dt><a href="/workspace?{{if $.Project}}project={{$.Project}}&{{end}}severity={{.Key}}">{{.Label}}</a></dt><dd data-summary-severity="{{.Label}}" data-open="{{.Open}}" data-resolved="{{.Resolved}}" data-closed="{{.Closed}}">{{.Total}}</dd>{{end}}{{end}}</dl>
+</main>` + protectedHistory + `</body></html>`))
 
 func (h *compatibilityEndpoints) summary(w http.ResponseWriter, r *http.Request, req reporting.Request, raw map[string][]string) {
 	permissions, err := h.store.Permissions(r.Context(), req.Actor, req.Project)
@@ -551,6 +576,19 @@ func (h *compatibilityEndpoints) summary(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	if len(raw["view"]) == 0 && len(raw["filter"]) == 0 && len(raw["q"]) == 0 && len(raw["status"]) == 0 {
+		if sr, ok := h.reader.(SummaryReportReader); ok {
+			breakdowns, err := sr.ReadSummaryReport(r.Context(), req)
+			if err != nil {
+				filterFailure(w, err)
+				return
+			}
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_ = summaryReportTemplate.Execute(w, struct {
+				Project    string
+				Breakdowns []reporting.SummaryBreakdown
+			}{Project: req.Project, Breakdowns: breakdowns})
+			return
+		}
 		req.View = "summary-defaults"
 	} else {
 		if err := parseCompatibilityView(raw, &req); err != nil || req.View != "temporary" ||
@@ -570,6 +608,63 @@ func (h *compatibilityEndpoints) summary(w http.ResponseWriter, r *http.Request,
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_ = summaryFilterTemplate.Execute(w, rows)
+}
+
+func (h *compatibilityEndpoints) summaryReport(w http.ResponseWriter, r *http.Request, req reporting.Request, raw map[string][]string) {
+	permissions, err := h.store.Permissions(r.Context(), req.Actor, req.Project)
+	if err != nil {
+		queueFailure(w, err)
+		return
+	}
+	if !permissions.Summary {
+		filterFailure(w, reporting.ErrSummaryUnavailable)
+		return
+	}
+	if req.RawQueryBytes > maxFormBytes {
+		queueFailure(w, reporting.ErrInvalidFilter)
+		return
+	}
+	if len(raw["view"]) == 0 && len(raw["filter"]) == 0 && len(raw["q"]) == 0 && len(raw["status"]) == 0 {
+		if sr, ok := h.reader.(SummaryReportReader); ok {
+			breakdowns, err := sr.ReadSummaryReport(r.Context(), req)
+			if err != nil {
+				filterFailure(w, err)
+				return
+			}
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_ = summaryReportTemplate.Execute(w, struct {
+				Project    string
+				Breakdowns []reporting.SummaryBreakdown
+			}{Project: req.Project, Breakdowns: breakdowns})
+			return
+		}
+		req.View = "summary-defaults"
+	} else {
+		if err := parseCompatibilityView(raw, &req); err != nil || req.View != "temporary" ||
+			len(raw["q"]) != 0 || len(raw["status"]) != 0 {
+			queueFailure(w, reporting.ErrInvalidFilter)
+			return
+		}
+		if err := h.resolve(&req); err != nil {
+			queueFailure(w, err)
+			return
+		}
+	}
+	rr, ok := h.reader.(SummaryReportReader)
+	if !ok {
+		http.Error(w, "Summary report is unavailable.", http.StatusServiceUnavailable)
+		return
+	}
+	breakdowns, err := rr.ReadSummaryReport(r.Context(), req)
+	if err != nil {
+		filterFailure(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_ = summaryReportTemplate.Execute(w, struct {
+		Project    string
+		Breakdowns []reporting.SummaryBreakdown
+	}{Project: req.Project, Breakdowns: breakdowns})
 }
 
 type filterForm struct {

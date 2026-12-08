@@ -84,3 +84,6 @@ for queue_case in presentation advanced; do
   python3 tests/browser/workspace_compat_replay.py "$queue_case"
   python3 tests/browser/workspace_compat_break.py "$queue_case"
 done
+
+python3 tests/browser/sprint2_chrome.py
+python3 tests/browser/sprint2_all_chrome.py

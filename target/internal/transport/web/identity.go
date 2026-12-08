@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"mantisbtmodern.local/pilot/internal/app"
 	"mantisbtmodern.local/pilot/internal/identity"
 	"mantisbtmodern.local/pilot/internal/issues"
 	"mantisbtmodern.local/pilot/internal/projects"
@@ -46,6 +47,17 @@ type Server struct {
 	compatibilityFilters *compatibilityEndpoints
 	navigation           issueNavigation
 	issueDetails         IssueDetailsReader
+	projectAdmin         projects.GovernanceReader
+	projectMembership    projects.MembershipService
+	projectMetadata      projects.MetadataService
+	siteRoleReader       identity.SiteRoleReader
+	workflowAdmin        issues.WorkflowService
+	scopedSettings       app.ScopedSettingsService
+	adminConfirm         adminConfirmTokens
+	namedViews           *namedViewEndpoints
+	csvExporter          CSVExporter
+	recovery             *identity.RecoveryService
+	preferences          *identity.PreferenceService
 	attachmentReader     issues.AttachmentReader
 	attachmentUpload     *attachmentUploadHandler
 	attachmentRemoval    *attachmentRemovalHandler
@@ -58,6 +70,7 @@ type Server struct {
 func New(sessions *identity.Service, authority, origin string) *Server {
 	s := &Server{sessions: sessions, authority: authority, origin: origin}
 	sessions.OnSessionEnd(s.navigation.remove)
+	sessions.OnSessionEnd(s.adminConfirm.removeSession)
 	return s
 }
 
@@ -152,6 +165,27 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		if projectID, found := routeID(path, reportOptionsPath, "report-options", true); found {
 			s.projectReportOptions(w, r, projectID)
+			return
+		}
+		if s.handleAdminRoute(w, r, path) {
+			return
+		}
+		if s.handleAccountAdminRoute(w, r, path) {
+			return
+		}
+		if s.handleSettingsAdminRoute(w, r, path) {
+			return
+		}
+		if s.handleNamedViewsRoute(w, r, path) {
+			return
+		}
+		if s.handleCSVExportRoute(w, r, path) {
+			return
+		}
+		if s.handleAccountRecoveryRoute(w, r, path) {
+			return
+		}
+		if s.handleAccountPreferencesRoute(w, r, path) {
 			return
 		}
 		if s.queueFilterRoutes != nil && s.queueFilterRoutes(w, r) {

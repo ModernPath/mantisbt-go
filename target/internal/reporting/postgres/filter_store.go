@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"mantisbtmodern.local/pilot/internal/projects"
@@ -179,4 +180,109 @@ func readNamed(ctx context.Context, query filterQuery, actor, scope, key string,
 		return reporting.CompatibilityFilter{}, reporting.ErrFilterUnavailable
 	}
 	return filter, err
+}
+
+// SaveNamed atomically validates permissions, enforces uniqueness, and inserts a private named view.
+// SR-342-0
+func (s FilterStore) SaveNamed(ctx context.Context, actor, scope, name string, filter reporting.CompatibilityFilter) (reporting.NamedView, error) {
+	if s.Pool == nil {
+		return reporting.NamedView{}, projects.ErrUnavailable
+	}
+	normalized, err := reporting.NormalizeNamedViewName(name)
+	if err != nil {
+		return reporting.NamedView{}, err
+	}
+	payload, err := json.Marshal(filter)
+	if err != nil {
+		return reporting.NamedView{}, err
+	}
+	tx, err := s.Pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted, AccessMode: pgx.ReadWrite})
+	if err != nil {
+		return reporting.NamedView{}, err
+	}
+	defer tx.Rollback(ctx)
+	if err := s.authorizeScope(ctx, tx, actor, scope); err != nil {
+		return reporting.NamedView{}, err
+	}
+	perms, err := filterPermissions(ctx, tx, actor, scope)
+	if err != nil {
+		return reporting.NamedView{}, err
+	}
+	if !perms.Named {
+		return reporting.NamedView{}, reporting.ErrNamedViewForbidden
+	}
+	var id string
+	err = tx.QueryRow(ctx, `
+		INSERT INTO workspace_named_filters (owner_id, scope, name, is_public, filter)
+		VALUES ($1, $2, $3, false, $4::jsonb)
+		RETURNING id::text`, actor, scope, normalized, payload).Scan(&id)
+	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			return reporting.NamedView{}, reporting.ErrNamedViewExists
+		}
+		return reporting.NamedView{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return reporting.NamedView{}, err
+	}
+	return reporting.NamedView{
+		ID:       id,
+		OwnerID:  actor,
+		Scope:    scope,
+		Name:     normalized,
+		IsPublic: false,
+		Filter:   filter,
+	}, nil
+}
+
+// ListNamed returns the actor's own private named views for the authorized scope on one snapshot.
+// SR-342-0
+func (s FilterStore) ListNamed(ctx context.Context, actor, scope string) ([]reporting.NamedView, error) {
+	if s.Pool == nil {
+		return nil, projects.ErrUnavailable
+	}
+	tx, err := s.Pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	if err := s.authorizeScope(ctx, tx, actor, scope); err != nil {
+		return nil, err
+	}
+	perms, err := filterPermissions(ctx, tx, actor, scope)
+	if err != nil {
+		return nil, err
+	}
+	if !perms.Named {
+		return nil, reporting.ErrNamedViewForbidden
+	}
+	rows, err := tx.Query(ctx, `
+		SELECT id::text, owner_id, scope, name, is_public, filter
+		FROM workspace_named_filters
+		WHERE owner_id = $1 AND scope = $2 AND NOT is_public
+		ORDER BY name ASC, id ASC`, actor, scope)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var views []reporting.NamedView
+	for rows.Next() {
+		var view reporting.NamedView
+		var raw json.RawMessage
+		if err := rows.Scan(&view.ID, &view.OwnerID, &view.Scope, &view.Name, &view.IsPublic, &raw); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(raw, &view.Filter); err != nil {
+			return nil, err
+		}
+		views = append(views, view)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return views, nil
 }
