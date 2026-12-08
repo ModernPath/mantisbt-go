@@ -22,10 +22,15 @@ func (s *Server) handleRevisionRoute(w http.ResponseWriter, r *http.Request) boo
 		return false
 	}
 	path := r.URL.EscapedPath()
-	if !strings.HasPrefix(path, issueDetailPath) || !strings.HasSuffix(path, "/revisions") {
+	var rest string
+	switch {
+	case strings.HasPrefix(path, issueDetailPath) && strings.HasSuffix(path, "/revisions"):
+		rest = strings.TrimSuffix(strings.TrimPrefix(path, issueDetailPath), "/revisions")
+	case strings.HasPrefix(path, "/workspace/api/issues/") && strings.HasSuffix(path, "/revisions"):
+		rest = strings.TrimSuffix(strings.TrimPrefix(path, "/workspace/api/issues/"), "/revisions")
+	default:
 		return false
 	}
-	rest := strings.TrimSuffix(strings.TrimPrefix(path, issueDetailPath), "/revisions")
 	actor, signedIn := s.sessions.Actor(requestSession(r))
 	if !signedIn {
 		http.Error(w, "Sign in required.", http.StatusUnauthorized)

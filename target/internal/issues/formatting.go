@@ -28,7 +28,7 @@ func DefaultFormattingProfile() FormattingProfile {
 		MarkdownEnabled:       false,
 		AutolinkURLs:          true,
 		AutolinkIssues:        true,
-		RevisionViewThreshold: projects.Reporter,
+		RevisionViewThreshold: projects.Developer,
 	}
 }
 
