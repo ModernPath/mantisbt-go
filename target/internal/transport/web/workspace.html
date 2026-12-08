@@ -163,6 +163,22 @@
 <a href="#issue-inspector" data-reload-move hidden>Reload issue</a>
 </form>
 {{end}}
+<section id="issue-tags-section" aria-labelledby="issue-tags-heading" data-issue-tags data-issue-id="{{.Details.ID}}">
+  <h3 id="issue-tags-heading">Tags</h3>
+  <p><a href="/workspace/issues/{{.Details.ID}}/tags">Issue tags</a> · <a href="/workspace/tags">Tag dictionary</a></p>
+</section>
+<section id="issue-monitors-section" aria-labelledby="issue-monitors-heading" data-issue-monitors data-issue-id="{{.Details.ID}}">
+  <h3 id="issue-monitors-heading">Monitors</h3>
+  <p><a href="/workspace/issues/{{.Details.ID}}/monitors">Issue monitors</a></p>
+</section>
+<section id="issue-revisions-section" aria-labelledby="issue-revisions-heading" data-issue-revisions data-issue-id="{{.Details.ID}}">
+  <h3 id="issue-revisions-heading">Field revisions</h3>
+  <p>
+    <a href="/workspace/api/issues/{{.Details.ID}}/revisions?field=description">Description</a> ·
+    <a href="/workspace/api/issues/{{.Details.ID}}/revisions?field=steps_to_reproduce">Steps to reproduce</a> ·
+    <a href="/workspace/api/issues/{{.Details.ID}}/revisions?field=additional_information">Additional information</a>
+  </p>
+</section>
 {{with .Relationships}}
 <section aria-labelledby="relationships-heading" data-issue-relationships>
   <h3 id="relationships-heading">Relationships</h3>
