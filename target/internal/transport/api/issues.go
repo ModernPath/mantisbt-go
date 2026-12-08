@@ -24,6 +24,11 @@ type IssueReader interface {
 	GetIssue(ctx context.Context, actorID, issueID string) (issues.Details, error)
 }
 
+type IssueUpdater interface {
+	ReadIssue(ctx context.Context, actor, issueID string) (issues.Details, error)
+	EditIssue(ctx context.Context, actor string, draft issues.IssueEditDraft) (issues.IssueEditResult, error)
+}
+
 // AttachIssues registers the native issue creation and read routes (Epic 966).
 func (s *Server) AttachIssues(reporting IssueReporter, reading IssueReader) {
 	if reporting != nil {
@@ -38,6 +43,16 @@ func (s *Server) AttachIssues(reporting IssueReporter, reading IssueReader) {
 		s.Handle(http.MethodGet, "/api/v1/issues/{id}", read)
 		s.Handle(http.MethodHead, "/api/v1/issues/{id}", read)
 	}
+}
+
+// AttachIssueUpdater registers the native conditional issue update route (Epic 942).
+func (s *Server) AttachIssueUpdater(updating IssueUpdater) {
+	if updating == nil {
+		return
+	}
+	s.Handle(http.MethodPatch, "/api/v1/issues/{id}", func(w http.ResponseWriter, r *http.Request, principal identity.Principal) {
+		s.updateIssue(w, r, principal, updating)
+	})
 }
 
 type issueRef struct {
@@ -168,6 +183,16 @@ func nativeIssueReceipt(actorID, projectID, key string) string {
 	return base64.RawURLEncoding.EncodeToString(sum[:])
 }
 
+func issueRepresentation(details issues.Details) ([]byte, string, string, error) {
+	payload, err := json.Marshal(details)
+	if err != nil {
+		return nil, "", "", err
+	}
+	sum := sha256.Sum256(payload)
+	tag := hex.EncodeToString(sum[:])
+	return payload, tag, `"` + tag + `"`, nil
+}
+
 func (s *Server) readIssue(w http.ResponseWriter, r *http.Request, principal identity.Principal, reading IssueReader) {
 	details, err := reading.GetIssue(r.Context(), principal.Token.OwnerID, r.PathValue("id"))
 	if err != nil {
@@ -181,14 +206,11 @@ func (s *Server) readIssue(w http.ResponseWriter, r *http.Request, principal ide
 	if !s.Authorize(r.Context(), w, principal, identity.OperationIssueRead, details.Project.ID) {
 		return
 	}
-	payload, err := json.Marshal(details)
+	payload, tag, etag, err := issueRepresentation(details)
 	if err != nil {
 		WriteError(w, r, http.StatusServiceUnavailable, "unavailable", "Service unavailable.", nil)
 		return
 	}
-	sum := sha256.Sum256(payload)
-	tag := hex.EncodeToString(sum[:])
-	etag := `"` + tag + `"`
 
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -224,4 +246,136 @@ func matchesIfNoneMatch(headers []string, currentHex string) bool {
 		}
 	}
 	return false
+}
+
+type nativeIssuePatchBody struct {
+	ID                    *string         `json:"id"`
+	Summary               *string         `json:"summary"`
+	Description           *string         `json:"description"`
+	StepsToReproduce      *string         `json:"steps_to_reproduce"`
+	AdditionalInformation *string         `json:"additional_information"`
+	Priority              *int            `json:"priority"`
+	Assignee              json.RawMessage `json:"assignee"`
+}
+
+func (s *Server) updateIssue(w http.ResponseWriter, r *http.Request, principal identity.Principal, updating IssueUpdater) {
+	issueID := r.PathValue("id")
+	details, err := updating.ReadIssue(r.Context(), principal.Token.OwnerID, issueID)
+	if err != nil {
+		if errors.Is(err, issues.ErrIssueUnavailable) {
+			WriteError(w, r, http.StatusNotFound, "not_found", "Issue not found.", nil)
+			return
+		}
+		WriteError(w, r, http.StatusServiceUnavailable, "unavailable", "Service unavailable.", nil)
+		return
+	}
+	if !s.Authorize(r.Context(), w, principal, identity.OperationIssueRead, details.Project.ID) {
+		return
+	}
+	_, _, etag, err := issueRepresentation(details)
+	if err != nil {
+		WriteError(w, r, http.StatusServiceUnavailable, "unavailable", "Service unavailable.", nil)
+		return
+	}
+
+	// Epic 942 N2: compare supplied If-Match literally before parsing JSON.
+	if ifMatch := r.Header.Values("If-Match"); len(ifMatch) > 0 {
+		if len(ifMatch) != 1 || ifMatch[0] != etag {
+			w.Header().Set("ETag", etag)
+			WriteError(w, r, http.StatusPreconditionFailed, "conflict", "Precondition failed.", nil)
+			return
+		}
+	}
+
+	var raw []byte
+	if r.Body != nil {
+		raw, err = io.ReadAll(io.LimitReader(r.Body, maxNativeBytes+1))
+	}
+	if err != nil || len(raw) > maxNativeBytes || len(bytes.TrimSpace(raw)) == 0 {
+		WriteError(w, r, http.StatusBadRequest, "validation_failed", "Invalid request body.", nil)
+		return
+	}
+	var body nativeIssuePatchBody
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(&body) != nil || decoder.Decode(&struct{}{}) != io.EOF {
+		WriteError(w, r, http.StatusBadRequest, "validation_failed", "Invalid request body.", nil)
+		return
+	}
+	if body.ID != nil && *body.ID != issueID {
+		WriteError(w, r, http.StatusBadRequest, "validation_failed", "Issue ID mismatch.", nil)
+		return
+	}
+
+	var assignee *string
+	if len(body.Assignee) > 0 {
+		trimmed := bytes.TrimSpace(body.Assignee)
+		if bytes.Equal(trimmed, []byte("null")) {
+			empty := ""
+			assignee = &empty
+		} else {
+			var v string
+			if err := json.Unmarshal(trimmed, &v); err != nil {
+				WriteError(w, r, http.StatusBadRequest, "validation_failed", "Invalid assignee.", nil)
+				return
+			}
+			assignee = &v
+		}
+	}
+
+	draft := issues.IssueEditDraft{
+		IssueID:     issueID,
+		Revision:    details.WriteRevision,
+		Summary:     body.Summary,
+		Description: body.Description,
+		Steps:       body.StepsToReproduce,
+		Additional:  body.AdditionalInformation,
+		Priority:    body.Priority,
+		Assignee:    assignee,
+	}
+	if err := draft.Validate(); err != nil {
+		WriteError(w, r, http.StatusBadRequest, "validation_failed", "Invalid issue patch.", nil)
+		return
+	}
+
+	if _, err := updating.EditIssue(r.Context(), principal.Token.OwnerID, draft); err != nil {
+		switch {
+		case errors.Is(err, issues.ErrIssueUnavailable):
+			WriteError(w, r, http.StatusNotFound, "not_found", "Issue not found.", nil)
+		case errors.Is(err, issues.ErrIssueEditStale):
+			if current, readErr := updating.ReadIssue(r.Context(), principal.Token.OwnerID, issueID); readErr == nil &&
+				s.scope.Authorize(r.Context(), principal.Token, identity.OperationIssueRead, current.Project.ID) == nil {
+				if _, _, curETag, mErr := issueRepresentation(current); mErr == nil {
+					w.Header().Set("ETag", curETag)
+				}
+			}
+			WriteError(w, r, http.StatusPreconditionFailed, "conflict", "Issue changed concurrently.", nil)
+		case errors.Is(err, issues.ErrIssueEditForbidden):
+			WriteError(w, r, http.StatusForbidden, "insufficient_scope", "Forbidden.", nil)
+		case errors.Is(err, issues.ErrInvalidIssueEdit), errors.Is(err, issues.ErrIssueHandlerUnavailable):
+			WriteError(w, r, http.StatusUnprocessableEntity, "validation_failed", "Issue patch rejected.", nil)
+		default:
+			WriteError(w, r, http.StatusServiceUnavailable, "unavailable", "Service unavailable.", nil)
+		}
+		return
+	}
+
+	updated, err := updating.ReadIssue(r.Context(), principal.Token.OwnerID, issueID)
+	if err != nil {
+		WriteError(w, r, http.StatusServiceUnavailable, "unavailable", "Service unavailable.", nil)
+		return
+	}
+	if !s.Authorize(r.Context(), w, principal, identity.OperationIssueRead, updated.Project.ID) {
+		return
+	}
+	payload, _, newETag, err := issueRepresentation(updated)
+	if err != nil {
+		WriteError(w, r, http.StatusServiceUnavailable, "unavailable", "Service unavailable.", nil)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("ETag", newETag)
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(payload)
 }

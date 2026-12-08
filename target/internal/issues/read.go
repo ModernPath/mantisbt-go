@@ -50,11 +50,14 @@ type Details struct {
 	Status                 string                  `json:"status"`
 	Resolution             string                  `json:"resolution"`
 	Visibility             string                  `json:"visibility"`
+	Priority               int                     `json:"priority"`
+	Assignee               *string                 `json:"assignee"`
 	History                []HistoryEvent          `json:"history"`
 	Attachments            []AttachmentSummary     `json:"attachments,omitempty"`
 	Notes                  []Note                  `json:"-"`
 	CanCreateNote          bool                    `json:"-"`
 	CanCreatePrivateNote   bool                    `json:"-"`
+	WriteRevision          int64                   `json:"-"`
 	Edit                   *IssueEditControls      `json:"-"`
 	Lifecycle              *IssueLifecycleControls `json:"-"`
 	DuplicateRevision      int64                   `json:"-"`

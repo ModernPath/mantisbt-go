@@ -142,6 +142,9 @@ func (r *IssueReader) ReadDetails(ctx context.Context, tx pgx.Tx, actor, project
 		return issues.Details{}, issues.ErrIssueProjection
 	}
 	detail.Reporter = reporter
+	detail.Priority = state.priority
+	detail.Assignee = state.assignee
+	detail.WriteRevision = state.revision
 	noteScope.status = detail.Status
 	detail.CanCreateNote = noteScope.authorize("public") == nil
 	detail.CanCreatePrivateNote = noteScope.authorize("private") == nil
