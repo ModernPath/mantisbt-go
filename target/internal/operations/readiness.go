@@ -21,6 +21,8 @@ var requiredStores = []string{
 	"issue_tag_links", "issue_relationships", "issue_custom_filter_fields", "issue_custom_filter_values",
 	"workspace_filter_policies", "workspace_working_filters", "workspace_named_filters",
 	"api_tokens", // SR-351-0 c:13d5366f
+	// SR-387 c:e014915c `mantis jobs run-due` and `list` need the job stores.
+	"scheduled_job_leases", "scheduled_job_runs",
 }
 
 // queryFailure is a readiness query that could not run; it is reported under

@@ -60,7 +60,8 @@ directly. The baseline uses schema `USAGE`, table `SELECT`, issue and history
 inserts, submission-receipt inserts, usage of the history identity sequence,
 `INSERT (actor_id, scope, filter)` plus `UPDATE (filter)` on
 `workspace_working_filters`, and `INSERT`, `DELETE` plus
-`UPDATE (last_used_at)` on `api_tokens`. Keep schema ownership and `CREATE`, application
+`UPDATE (last_used_at)` on `api_tokens`, and `SELECT`, `INSERT` plus `UPDATE` on
+`scheduled_job_leases` and `scheduled_job_runs`. Keep schema ownership and `CREATE`, application
 object ownership, table `TRIGGER`, and migration-ledger write privileges with
 the migration side. The runtime login needs no role memberships.
 
@@ -101,6 +102,52 @@ disposition (replace, export or retire). A list prints as its lines joined by
 `-`. A row with a blank field, no owner or another disposition exits 1 with
 `inventory row <entry>: <field>` and prints no row. Site-specific plugins and
 crontab entries of a production installation are not in the stock inventory.
+
+## Run scheduled jobs
+
+The operator's scheduler starts the due jobs from the same artifact, with the
+runtime URL and schema in the environment, as legacy cron started
+`scripts/cronjob.php`. There is no worker mode. For example, each minute:
+
+```crontab
+* * * * * MANTIS_PILOT_DATABASE_URL=... MANTIS_APPLICATION_SCHEMA=mantis_app /opt/mantis/mantis jobs run-due
+```
+
+```sh
+./mantis jobs list   # each job's owner, replaced legacy entry, interval and state
+```
+
+Each job is a typed call to its owning service, registered in the composition
+root (`cmd/mantis/jobs.go`) with an owner, the inventory entry it replaces, an
+interval and a lease. No stock job is registered yet: the stock legacy
+installation has no `EVENT_CRONJOB` callback, so `run-due` prints nothing and
+exits 0 until an owning service registers its job. `run-due` and `list` first
+validate the registry and exit 1 with `job <name>: <field>` for a duplicate
+name, a blank owner, an interval or lease that is not positive, or a replaced
+entry that is not in the packaged inventory. They then open the runtime
+database with the same readiness checks as the server.
+
+A job is due unless its latest attempt finished ok and started less than one
+interval ago, or is still running within its lease. `run-due` takes each due
+job's lease in registration order in one statement on the database clock, so
+two runners never run two attempts of one job at the same time, and runs it
+under a deadline of the lease end less a tenth of the lease (at most 5
+seconds). It prints `<job>\tok` or `<job>\tfailed\t<category>` (`error`,
+`panic`, `timeout` or `interrupted`) and exits 1 when any job failed. A failed
+job is due again at the next run. A lease that ended without a finish is
+taken over by the next `run-due`, which records the earlier attempt as
+`abandoned`. SIGTERM or SIGINT starts no further job, cancels the running one,
+records it as `interrupted` and exits 1. A job must honor its context: one that
+ignores cancellation is recorded as `timeout` and can still be running when
+another runner takes its lease.
+
+`scheduled_job_leases` holds each job's latest attempt and
+`scheduled_job_runs` one row per attempt with its runner, start, lease end,
+finish, outcome and a message without connection settings. Runs are kept; no
+retention applies yet. `list` prints the job, owner, replaced entry,
+interval, last outcome (`-` before the first run), last start and next due
+time in UTC (`now` when due), and `stale` for a lease that expired without a
+finish.
 
 ## Rehearse a legacy import
 
