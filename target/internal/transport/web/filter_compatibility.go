@@ -416,6 +416,9 @@ func (h *compatibilityEndpoints) actions(w http.ResponseWriter, r *http.Request)
 		http.Error(w, "Filter form not allowed.", http.StatusForbidden)
 		return
 	}
+	if !h.server.allowMutation(w, req.Actor) {
+		return
+	}
 	action, err := parseFilterAction(raw)
 	if err != nil {
 		queueFailure(w, err)

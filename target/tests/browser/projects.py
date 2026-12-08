@@ -93,6 +93,7 @@ def database_fixture(dsn):
             GRANT INSERT, UPDATE, DELETE ON project_members TO {role};
             GRANT INSERT, UPDATE, DELETE ON workflow_policies TO {role};
             GRANT USAGE ON ALL SEQUENCES IN SCHEMA {schema} TO {role};
+            GRANT INSERT, DELETE, UPDATE (last_used_at) ON api_tokens TO {role};
             INSERT INTO projects
                 (id, name, enabled, is_public, initial_status, initial_resolution, initial_visibility)
             VALUES

@@ -110,6 +110,9 @@ func (s *Server) createIssueNote(w http.ResponseWriter, r *http.Request, issue s
 		writeIssueError(w, http.StatusForbidden, "invalid_origin")
 		return
 	}
+	if !s.allowMutation(w, actor) {
+		return
+	}
 	if r.URL.RawQuery != "" || r.URL.ForceQuery {
 		writeIssueError(w, http.StatusBadRequest, "invalid_note_form")
 		return

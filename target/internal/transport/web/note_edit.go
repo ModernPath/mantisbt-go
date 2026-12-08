@@ -108,6 +108,9 @@ func (s *Server) editIssueNote(w http.ResponseWriter, r *http.Request, issue, no
 		writeIssueError(w, http.StatusForbidden, "invalid_origin")
 		return
 	}
+	if !s.allowMutation(w, actor) {
+		return
+	}
 	form, status := readNoteEditForm(w, r)
 	if status != 0 {
 		writeIssueError(w, status, "invalid_note_form")

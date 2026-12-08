@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"strings"
 	"sync"
@@ -32,7 +33,12 @@ type Account struct {
 	DisplayName string `json:"display_name"`
 	Verifier    string `json:"bcrypt"`
 	Enabled     bool   `json:"enabled"`
-	SiteRole    string `json:"site_role,omitempty"`
+	// Protected accounts may not manage API tokens (SR-351-0 c:4cba73fc, SR-350-0 c:a02d36c7).
+	Protected bool `json:"protected,omitempty"`
+	// AccessLevel is the optional global access level of the pilot account
+	// file. It stays raw so that an explicit null is told from an absent field.
+	AccessLevel json.RawMessage `json:"access_level,omitempty"`
+	SiteRole    string          `json:"site_role,omitempty"`
 }
 
 type session struct {
@@ -105,7 +111,8 @@ func New(accounts []Account, now func() time.Time) (*Service, error) {
 	}
 	for _, account := range accounts {
 		cost, err := bcrypt.Cost([]byte(account.Verifier))
-		if err != nil || cost != 12 || strings.TrimSpace(account.ID) == "" || strings.TrimSpace(account.Username) == "" {
+		if err != nil || cost != 12 || strings.TrimSpace(account.ID) == "" || strings.TrimSpace(account.Username) == "" ||
+			!validAccessLevel(account.AccessLevel) {
 			return nil, errors.New("invalid pilot account configuration")
 		}
 		switch account.SiteRole {

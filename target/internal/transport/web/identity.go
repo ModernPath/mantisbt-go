@@ -47,6 +47,7 @@ type Server struct {
 	compatibilityFilters *compatibilityEndpoints
 	navigation           issueNavigation
 	issueDetails         IssueDetailsReader
+	tokens               TokenSettings
 	projectAdmin         projects.GovernanceReader
 	projectMembership    projects.MembershipService
 	projectMetadata      projects.MetadataService
@@ -65,6 +66,11 @@ type Server struct {
 	noteEdit             *noteEditHandler
 	noteVisibility       *noteVisibilityHandler
 	noteDelete           *noteDeleteHandler
+	diagnostics          *diagnostics
+	readiness            Readiness
+	legacyLinks          LegacyLinkResolver
+	writeFence           bool
+	cohortGate           func(actorID string) bool
 }
 
 func New(sessions *identity.Service, authority, origin string) *Server {
@@ -75,6 +81,23 @@ func New(sessions *identity.Service, authority, origin string) *Server {
 }
 
 // ServeHTTP checks the actual TLS listener and canonical authority before routing.
+func (s *Server) AttachMutationGates(writeFence bool, cohortGate func(actorID string) bool) {
+	s.writeFence = writeFence
+	s.cohortGate = cohortGate
+}
+
+func (s *Server) allowMutation(w http.ResponseWriter, actorID string) bool {
+	if s.writeFence {
+		http.Error(w, "Service is in cutover write-fence mode.", http.StatusServiceUnavailable)
+		return false
+	}
+	if s.cohortGate != nil && !s.cohortGate(actorID) {
+		http.Error(w, "Pilot cutover read-only for non-cohort actor.", http.StatusForbidden)
+		return false
+	}
+	return true
+}
+
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if r.TLS == nil || r.Host != s.authority {
@@ -148,6 +171,20 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.report(w, r)
 	case projectsPath:
 		s.projectChooser(w, r, "", "")
+	case apiTokensPath:
+		s.apiTokens(w, r, false)
+	case apiTokenRevokePath:
+		s.apiTokens(w, r, true)
+	case readinessPath:
+		s.readinessProbe(w, r)
+	case installationPath:
+		s.administratorOnly(w, r, s.installationInformation)
+	case checkInstallationPath:
+		s.administratorOnly(w, r, s.checkInstallation)
+	case databaseStatisticsPath:
+		s.administratorOnly(w, r, s.databaseStatistics)
+	case "/view.php", "/bug_view_page.php", "/file_download.php", "/view_all_bug_page.php":
+		s.legacyLink(w, r, path)
 	case workspacePath:
 		if r.Method != http.MethodGet {
 			methodNotAllowed(w, "GET")

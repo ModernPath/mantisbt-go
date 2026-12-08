@@ -1,0 +1,251 @@
+{
+  "check_installation": {
+    "default": {
+      "failed_checks": [],
+      "result_counts": {
+        "FAIL": 0,
+        "PASS": 0,
+        "WARN": 12
+      },
+      "sections": [
+        "PHP",
+        "Database",
+        "Configuration",
+        "Paths",
+        "Webservice",
+        "Cryptography",
+        "Internationalization",
+        "Localization",
+        "Email",
+        "Anonymous access",
+        "Attachments",
+        "Display",
+        "Custom Fields",
+        "Plugins"
+      ],
+      "verbose_detail_rows": 0,
+      "verdict": "warnings",
+      "warning_checks": [
+        "register_argc_argv php.ini directive is disabled",
+        "display_errors php.ini directive is disabled",
+        "display_startup_errors php.ini directive is disabled",
+        "\"path\" is defined in config_inc.php.",
+        "core_path configuration option is set to a path outside the web root",
+        "class_path configuration option is set to a path outside the web root",
+        "library_path configuration option is set to a path outside the web root",
+        "config_path configuration option is set to a path outside the web root",
+        "language_path configuration option is set to a path outside the web root",
+        "Directory doc does not need to exist within the MantisBT root",
+        "Directory docbook exists. These files are not included in MantisBT builds. For production use, please use a release build/snapshot, and not the developer git code.",
+        "Directory tests exists. These files are not included in MantisBT builds. For production use, please use a release build/snapshot, and not the developer git code."
+      ]
+    },
+    "early_configuration_failure": {
+      "failed_checks": [
+        "Default move category must exists (\"default_category_for_moves\")"
+      ],
+      "result_counts": {
+        "FAIL": 1,
+        "PASS": 44,
+        "WARN": 3
+      },
+      "sections": [
+        "PHP",
+        "Database",
+        "Configuration"
+      ],
+      "verbose_detail_rows": 0,
+      "verdict": "failed",
+      "warning_checks": [
+        "register_argc_argv php.ini directive is disabled",
+        "display_errors php.ini directive is disabled",
+        "display_startup_errors php.ini directive is disabled"
+      ]
+    },
+    "email_only_failure": {
+      "failed_checks": [
+        "from_email configuration option has a valid email address specified"
+      ],
+      "result_counts": {
+        "FAIL": 1,
+        "PASS": 93,
+        "WARN": 12
+      },
+      "sections": [
+        "PHP",
+        "Database",
+        "Configuration",
+        "Paths",
+        "Webservice",
+        "Cryptography",
+        "Internationalization",
+        "Localization",
+        "Email",
+        "Anonymous access",
+        "Attachments",
+        "Display",
+        "Custom Fields",
+        "Plugins"
+      ],
+      "verbose_detail_rows": 0,
+      "verdict": "failed",
+      "warning_checks": [
+        "register_argc_argv php.ini directive is disabled",
+        "display_errors php.ini directive is disabled",
+        "display_startup_errors php.ini directive is disabled",
+        "\"path\" is defined in config_inc.php.",
+        "core_path configuration option is set to a path outside the web root",
+        "class_path configuration option is set to a path outside the web root",
+        "library_path configuration option is set to a path outside the web root",
+        "config_path configuration option is set to a path outside the web root",
+        "language_path configuration option is set to a path outside the web root",
+        "Directory doc does not need to exist within the MantisBT root",
+        "Directory docbook exists. These files are not included in MantisBT builds. For production use, please use a release build/snapshot, and not the developer git code.",
+        "Directory tests exists. These files are not included in MantisBT builds. For production use, please use a release build/snapshot, and not the developer git code."
+      ]
+    },
+    "show_passed": {
+      "failed_checks": [],
+      "result_counts": {
+        "FAIL": 0,
+        "PASS": 94,
+        "WARN": 12
+      },
+      "sections": [
+        "PHP",
+        "Database",
+        "Configuration",
+        "Paths",
+        "Webservice",
+        "Cryptography",
+        "Internationalization",
+        "Localization",
+        "Email",
+        "Anonymous access",
+        "Attachments",
+        "Display",
+        "Custom Fields",
+        "Plugins"
+      ],
+      "verbose_detail_rows": 0,
+      "verdict": "warnings",
+      "warning_checks": [
+        "register_argc_argv php.ini directive is disabled",
+        "display_errors php.ini directive is disabled",
+        "display_startup_errors php.ini directive is disabled",
+        "\"path\" is defined in config_inc.php.",
+        "core_path configuration option is set to a path outside the web root",
+        "class_path configuration option is set to a path outside the web root",
+        "library_path configuration option is set to a path outside the web root",
+        "config_path configuration option is set to a path outside the web root",
+        "language_path configuration option is set to a path outside the web root",
+        "Directory doc does not need to exist within the MantisBT root",
+        "Directory docbook exists. These files are not included in MantisBT builds. For production use, please use a release build/snapshot, and not the developer git code.",
+        "Directory tests exists. These files are not included in MantisBT builds. For production use, please use a release build/snapshot, and not the developer git code."
+      ]
+    },
+    "show_passed_and_verbose": {
+      "failed_checks": [],
+      "result_counts": {
+        "FAIL": 0,
+        "PASS": 94,
+        "WARN": 12
+      },
+      "sections": [
+        "PHP",
+        "Database",
+        "Configuration",
+        "Paths",
+        "Webservice",
+        "Cryptography",
+        "Internationalization",
+        "Localization",
+        "Email",
+        "Anonymous access",
+        "Attachments",
+        "Display",
+        "Custom Fields",
+        "Plugins"
+      ],
+      "verbose_detail_rows": 0,
+      "verdict": "warnings",
+      "warning_checks": [
+        "register_argc_argv php.ini directive is disabled",
+        "display_errors php.ini directive is disabled",
+        "display_startup_errors php.ini directive is disabled",
+        "\"path\" is defined in config_inc.php.",
+        "core_path configuration option is set to a path outside the web root",
+        "class_path configuration option is set to a path outside the web root",
+        "library_path configuration option is set to a path outside the web root",
+        "config_path configuration option is set to a path outside the web root",
+        "language_path configuration option is set to a path outside the web root",
+        "Directory doc does not need to exist within the MantisBT root",
+        "Directory docbook exists. These files are not included in MantisBT builds. For production use, please use a release build/snapshot, and not the developer git code.",
+        "Directory tests exists. These files are not included in MantisBT builds. For production use, please use a release build/snapshot, and not the developer git code."
+      ]
+    }
+  },
+  "configured_suffix": "-diag-fixture",
+  "configured_suffix_hidden_when_show_version_off": true,
+  "database_counts_verified_against_postgresql": {
+    "mantis_api_token_table": 1,
+    "mantis_bug_file_table": 0,
+    "mantis_bug_history_table": 0,
+    "mantis_bug_monitor_table": 0,
+    "mantis_bug_relationship_table": 0,
+    "mantis_bug_revision_table": 0,
+    "mantis_bug_table": 0,
+    "mantis_bug_tag_table": 0,
+    "mantis_bug_text_table": 0,
+    "mantis_bugnote_table": 0,
+    "mantis_bugnote_text_table": 0,
+    "mantis_category_table": 2,
+    "mantis_config_table": 1,
+    "mantis_custom_field_project_table": 0,
+    "mantis_custom_field_string_table": 0,
+    "mantis_custom_field_table": 0,
+    "mantis_email_table": 2,
+    "mantis_filters_table": 0,
+    "mantis_news_table": 0,
+    "mantis_plugin_table": 1,
+    "mantis_project_file_table": 0,
+    "mantis_project_hierarchy_table": 0,
+    "mantis_project_table": 1,
+    "mantis_project_user_list_table": 0,
+    "mantis_project_version_table": 3,
+    "mantis_sponsorship_table": 0,
+    "mantis_tag_table": 2,
+    "mantis_tokens_table": 4,
+    "mantis_user_pref_table": 1,
+    "mantis_user_profile_table": 0,
+    "mantis_user_table": 5
+  },
+  "diagnostic_navigation": {
+    "Check Installation": "check/index.php",
+    "Email Queue": "email_queue.php",
+    "System Utilities": "system_utils.php",
+    "Test Language Strings": "test_langs.php"
+  },
+  "installation_metadata": {
+    "adodb": "5.22.12",
+    "core": "/work/core/",
+    "php": "8.3.37",
+    "plugins": "/work/plugins/",
+    "schema": "215",
+    "site": "/work/",
+    "tracker": "2.30.0-dev"
+  },
+  "legacy_reference": "3c2f93d64fee9783154415b1aee99f733818601e",
+  "reporter_refusals": {
+    "/admin/check/index.php": 403,
+    "/admin/db_stats.php": 403,
+    "/admin/index.php": 403,
+    "/admin/system_utils.php": 403
+  },
+  "routes": {
+    "admin_landing": "/admin/index.php",
+    "checks": "/admin/check/index.php",
+    "statistics": "/admin/db_stats.php",
+    "utilities": "/admin/system_utils.php"
+  }
+}

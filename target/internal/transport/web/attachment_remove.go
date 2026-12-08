@@ -138,13 +138,21 @@ func (s *Server) removeIssueAttachment(w http.ResponseWriter, r *http.Request, i
 		return
 	}
 
-	var proof *issues.AttachmentRemovalProof
-	if origins := r.Header.Values("Origin"); len(origins) == 1 && origins[0] == s.origin && r.URL.RawQuery == "" && !r.URL.ForceQuery {
-		token := attachmentRemovalToken(w, r)
-		proof = h.verifyProof(actor, session, issue, file, token)
+	if origins := r.Header.Values("Origin"); len(origins) != 1 || origins[0] != s.origin || r.URL.RawQuery != "" || r.URL.ForceQuery {
+		writeIssueError(w, http.StatusForbidden, "origin_rejected")
+		return
+	}
+	token := attachmentRemovalToken(w, r)
+	proof := h.verifyProof(actor, session, issue, file, token)
+	if proof == nil {
+		writeIssueError(w, http.StatusForbidden, "csrf_rejected")
+		return
 	}
 	if current, active := s.sessions.Actor(session); !active || current != actor {
 		writeIssueError(w, http.StatusUnauthorized, "session_required")
+		return
+	}
+	if !s.allowMutation(w, actor) {
 		return
 	}
 	state, err := h.service.RemoveAttachment(r.Context(), actor, issue, file, proof)

@@ -15,7 +15,7 @@ func TestOrdinaryFilter(t *testing.T) {
 			"q": {"%E2%80%83m%C3%BCnchen+%25_%E2%80%83"}, "status": {"in-progress"}, "ignored": {"%z"},
 		}
 		filter, err := ParseOrdinaryFilter(fields)
-		if err != nil || filter != (OrdinaryFilter{"in-progress", "münchen %_"}) {
+		if err != nil || filter != (OrdinaryFilter{Status: "in-progress", Query: "münchen %_"}) {
 			t.Fatalf("normalized ordinary filter = %#v, %v", filter, err)
 		}
 	})
