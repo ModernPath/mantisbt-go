@@ -25,6 +25,10 @@ func (s *Server) AttachTags(tags TagService) {
 	s.Handle(http.MethodGet, "/api/v1/tags", func(w http.ResponseWriter, r *http.Request, principal identity.Principal) {
 		list, err := tags.ListAuthorizedTags(r.Context(), principal.Token.OwnerID, r.URL.Query().Get("q"))
 		if err != nil {
+			if errors.Is(err, issues.ErrTagForbidden) {
+				WriteError(w, r, http.StatusForbidden, "insufficient_scope", "Forbidden.", nil)
+				return
+			}
 			WriteError(w, r, http.StatusServiceUnavailable, "unavailable", "Service unavailable.", nil)
 			return
 		}
@@ -45,6 +49,10 @@ func (s *Server) AttachTags(tags TagService) {
 		}
 		list, err := tags.ListIssueTags(r.Context(), principal.Token.OwnerID, id)
 		if err != nil {
+			if errors.Is(err, issues.ErrTagForbidden) {
+				WriteError(w, r, http.StatusForbidden, "insufficient_scope", "Forbidden.", nil)
+				return
+			}
 			WriteError(w, r, http.StatusServiceUnavailable, "unavailable", "Service unavailable.", nil)
 			return
 		}
@@ -77,6 +85,8 @@ func (s *Server) AttachTags(tags TagService) {
 			switch {
 			case errors.Is(err, issues.ErrInvalidTagName), errors.Is(err, issues.ErrTagRetired):
 				WriteError(w, r, http.StatusUnprocessableEntity, "validation_failed", "Invalid tag.", nil)
+			case errors.Is(err, issues.ErrIssueUnavailable):
+				WriteError(w, r, http.StatusNotFound, "not_found", "Issue not found.", nil)
 			case errors.Is(err, issues.ErrTagForbidden):
 				WriteError(w, r, http.StatusForbidden, "insufficient_scope", "Forbidden.", nil)
 			default:

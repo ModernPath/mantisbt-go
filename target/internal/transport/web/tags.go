@@ -36,8 +36,11 @@ func (s *Server) handleTagsRoute(w http.ResponseWriter, r *http.Request) bool {
 		if r.Method == http.MethodGet {
 			list, err := s.tags.ListAuthorizedTags(r.Context(), actor, r.URL.Query().Get("q"))
 			if err != nil {
-				http.Error(w, "Tags unavailable.", http.StatusServiceUnavailable)
+				writeTagWebError(w, err)
 				return true
+			}
+			if list == nil {
+				list = []issues.Tag{}
 			}
 			writeWebJSON(w, http.StatusOK, map[string]any{"tags": list})
 			return true
@@ -50,6 +53,7 @@ func (s *Server) handleTagsRoute(w http.ResponseWriter, r *http.Request) bool {
 				http.Error(w, "Invalid origin.", http.StatusForbidden)
 				return true
 			}
+			r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 			var body struct {
 				Name        string `json:"name"`
 				Description string `json:"description"`
@@ -81,6 +85,7 @@ func (s *Server) handleTagsRoute(w http.ResponseWriter, r *http.Request) bool {
 			http.Error(w, "Invalid origin.", http.StatusForbidden)
 			return true
 		}
+		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 		tagID := strings.TrimPrefix(path, "/workspace/tags/")
 		var body struct {
 			Name        string `json:"name"`
@@ -133,6 +138,9 @@ func (s *Server) handleTagsRoute(w http.ResponseWriter, r *http.Request) bool {
 					writeTagWebError(w, err)
 					return true
 				}
+				if list == nil {
+					list = []issues.IssueTag{}
+				}
 				writeWebJSON(w, http.StatusOK, map[string]any{"tags": list})
 				return true
 			}
@@ -144,6 +152,7 @@ func (s *Server) handleTagsRoute(w http.ResponseWriter, r *http.Request) bool {
 					http.Error(w, "Invalid origin.", http.StatusForbidden)
 					return true
 				}
+				r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 				var body struct {
 					Names []string `json:"names"`
 				}
@@ -203,6 +212,8 @@ func writeTagWebError(w http.ResponseWriter, err error) {
 		http.Error(w, err.Error(), http.StatusConflict)
 	case errors.Is(err, issues.ErrTagForbidden):
 		http.Error(w, err.Error(), http.StatusForbidden)
+	case errors.Is(err, issues.ErrIssueUnavailable):
+		http.Error(w, "Issue unavailable.", http.StatusNotFound)
 	case errors.Is(err, issues.ErrTagNotFound):
 		http.Error(w, err.Error(), http.StatusNotFound)
 	default:

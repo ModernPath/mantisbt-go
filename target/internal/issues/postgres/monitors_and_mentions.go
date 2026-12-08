@@ -133,7 +133,7 @@ func (r *IssueReader) ListMonitors(ctx context.Context, actor, issueID string) (
 		return nil, err
 	}
 	defer rows.Close()
-	var out []issues.IssueMonitor
+	out := []issues.IssueMonitor{}
 	for rows.Next() {
 		var mActor string
 		if err := rows.Scan(&mActor); err != nil {
@@ -163,6 +163,17 @@ func (r *IssueReader) RecordIssueMentions(ctx context.Context, actor, issueID st
 	if _, err := r.lockIssueWrite(ctx, tx, actor, issueID, ""); err != nil {
 		return err
 	}
+	noteVis := "public"
+	if noteID != nil {
+		_ = tx.QueryRow(ctx, `SELECT visibility FROM issue_notes WHERE id=$1::uuid`, *noteID).Scan(&noteVis)
+	}
+	if err := r.RecordIssueMentionsTx(ctx, tx, actor, issueID, noteID, noteVis, candidates, resolveActor); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func (r *IssueReader) RecordIssueMentionsTx(ctx context.Context, tx pgx.Tx, actor, issueID string, noteID *string, noteVisibility string, candidates []string, resolveActor func(username string) (string, bool)) error {
 	kind := "issue"
 	if noteID != nil {
 		kind = "note"
@@ -181,8 +192,11 @@ func (r *IssueReader) RecordIssueMentions(ctx context.Context, actor, issueID st
 		if err != nil {
 			return err
 		}
-		var visible int
-		if err := tx.QueryRow(ctx, cte+` SELECT count(*) FROM authorized_issues WHERE id=$4::uuid`, append(args, issueID)...).Scan(&visible); err != nil || visible == 0 {
+		var targetRole *projects.Role
+		if err := tx.QueryRow(ctx, cte+` SELECT read_role FROM authorized_issues WHERE id=$4::uuid`, append(args, issueID)...).Scan(&targetRole); err != nil || targetRole == nil {
+			continue
+		}
+		if noteID != nil && noteVisibility == "private" && *targetRole < projects.Developer {
 			continue
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO issue_mentions (issue_id, note_id, actor_id, mentioned_actor_id, source_kind)
@@ -190,5 +204,5 @@ func (r *IssueReader) RecordIssueMentions(ctx context.Context, actor, issueID st
 			return err
 		}
 	}
-	return tx.Commit(ctx)
+	return nil
 }

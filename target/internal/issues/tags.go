@@ -2,8 +2,10 @@ package issues
 
 import (
 	"errors"
+	"os"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -36,9 +38,24 @@ type IssueTag struct {
 
 // NormalizeTagName trims and lowercases a tag name for case-insensitive uniqueness.
 func NormalizeTagName(name string) (string, string, error) {
-	trimmed := strings.TrimSpace(name)
-	if trimmed == "" || utf8.RuneCountInString(trimmed) > 64 || strings.ContainsAny(trimmed, ",\r\n\t\x00") {
+	if !utf8.ValidString(name) {
 		return "", "", ErrInvalidTagName
+	}
+	trimmed := strings.TrimSpace(name)
+	if trimmed == "" || utf8.RuneCountInString(trimmed) > 100 || strings.HasPrefix(trimmed, "+") || strings.HasPrefix(trimmed, "-") {
+		return "", "", ErrInvalidTagName
+	}
+	sep := os.Getenv("MANTIS_PILOT_COMPAT_TAG_SEPARATOR")
+	if sep == "" {
+		sep = ","
+	}
+	if strings.Contains(trimmed, sep) {
+		return "", "", ErrInvalidTagName
+	}
+	for _, r := range trimmed {
+		if unicode.IsControl(r) {
+			return "", "", ErrInvalidTagName
+		}
 	}
 	return trimmed, strings.ToLower(trimmed), nil
 }

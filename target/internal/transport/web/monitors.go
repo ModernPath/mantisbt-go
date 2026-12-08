@@ -23,16 +23,27 @@ func (s *Server) handleMonitorRoute(w http.ResponseWriter, r *http.Request) bool
 		return false
 	}
 	path := r.URL.EscapedPath()
-	if !strings.HasPrefix(path, issueDetailPath) || !strings.HasSuffix(path, "/monitors") {
+	var issueID, targetFromPath string
+	isAPIMonitor := false
+	if strings.HasPrefix(path, issueDetailPath) && strings.HasSuffix(path, "/monitors") {
+		issueID = strings.TrimSuffix(strings.TrimPrefix(path, issueDetailPath), "/monitors")
+	} else if strings.HasPrefix(path, "/workspace/api/issues/") {
+		rest := strings.TrimPrefix(path, "/workspace/api/issues/")
+		if idx := strings.Index(rest, "/monitors/"); idx > 0 {
+			issueID = rest[:idx]
+			targetFromPath = rest[idx+len("/monitors/"):]
+			isAPIMonitor = true
+		}
+	}
+	if issueID == "" {
 		return false
 	}
-	issueID := strings.TrimSuffix(strings.TrimPrefix(path, issueDetailPath), "/monitors")
 	actor, signedIn := s.sessions.Actor(requestSession(r))
 	if !signedIn {
 		http.Error(w, "Sign in required.", http.StatusUnauthorized)
 		return true
 	}
-	if r.Method == http.MethodGet {
+	if r.Method == http.MethodGet && !isAPIMonitor {
 		list, err := s.monitors.ListMonitors(r.Context(), actor, issueID)
 		if err != nil {
 			http.Error(w, "Issue unavailable.", http.StatusNotFound)
@@ -41,7 +52,7 @@ func (s *Server) handleMonitorRoute(w http.ResponseWriter, r *http.Request) bool
 		writeWebJSON(w, http.StatusOK, map[string]any{"monitors": list})
 		return true
 	}
-	if r.Method == http.MethodPost || r.Method == http.MethodDelete {
+	if r.Method == http.MethodPost || r.Method == http.MethodPut || r.Method == http.MethodDelete {
 		if !s.allowMutation(w, actor) {
 			return true
 		}
@@ -49,12 +60,21 @@ func (s *Server) handleMonitorRoute(w http.ResponseWriter, r *http.Request) bool
 			http.Error(w, "Invalid origin.", http.StatusForbidden)
 			return true
 		}
+		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 		var body struct {
 			Target string `json:"target"`
 			Action string `json:"action"`
 		}
-		_ = json.NewDecoder(r.Body).Decode(&body)
+		if r.ContentLength != 0 {
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				http.Error(w, "Invalid monitor payload.", http.StatusBadRequest)
+				return true
+			}
+		}
 		target := body.Target
+		if targetFromPath != "" {
+			target = targetFromPath
+		}
 		if target == "" {
 			target = actor
 		}
