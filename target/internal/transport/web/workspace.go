@@ -183,7 +183,7 @@ func (s *Server) workspace(w http.ResponseWriter, r *http.Request) {
 				move = &issueMoveView{
 					Revision:     view.Details.WriteRevision,
 					Proof:        s.issueMove.proof(actorID, token, view.Details.ID, view.Details.WriteRevision),
-					Path:         "/workspace/api/issues/" + view.Details.ID + "/move",
+					Path:         issueMovePath(view.Details.ID),
 					Destinations: dests,
 				}
 			}

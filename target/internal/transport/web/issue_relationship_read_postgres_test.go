@@ -99,7 +99,7 @@ func TestCompatibilityRelationshipQuarantineProjection(t *testing.T) {
 	}
 	const hiddenSummary = "Sealed private sibling"
 	store := openReportingDBWithMigrationSetup(t, func(db *reportingDB, migration string) {
-		if migration != "0017_issue_relationship_lifecycle.sql" {
+		if migration != "0030_issue_relationship_lifecycle.sql" {
 			return
 		}
 		db.exec(t, `INSERT INTO projects(id,name,enabled,is_public,initial_status,initial_resolution,initial_visibility)

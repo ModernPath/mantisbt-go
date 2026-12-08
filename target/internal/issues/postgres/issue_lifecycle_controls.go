@@ -45,7 +45,7 @@ func issueLifecycleControls(policy projects.IssueWritePolicy, actor string, stat
 	} {
 		request := issues.LifecycleRequest{Action: action.kind, Status: action.status, Resolution: action.resolution}
 		if result, err := issues.DecideIssueTransition(resolvedPolicy, current, request, action.check); err == nil && result.Changed {
-			controls.Options = append(controls.Options, issues.LifecycleOption{Action: request.Action, Status: result.Status, Label: action.label})
+			controls.Options = append(controls.Options, issues.LifecycleOption{Action: request.Action, Status: result.Status, Resolution: result.Resolution, Label: action.label})
 		}
 	}
 	if len(controls.Options) == 0 {

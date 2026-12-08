@@ -191,3 +191,40 @@ func TestWorkspaceIssueMovePostgresRefusalsAndPrivateReceipt(t *testing.T) {
 		t.Fatalf("destination issue was visible to the mover: HTTP %d %q", status, after)
 	}
 }
+
+func TestIssueInspectorMoveFormAndMoveExecution(t *testing.T) {
+	db, issueID := noteFixture(t)
+	db.exec(t, `GRANT SELECT ON project_issue_write_policies TO `+db.role+`;
+		GRANT UPDATE (project_id,category_id,status,legacy_status,resolution,legacy_resolution,version,fixed_in_version,target_version,write_revision,updated_at) ON issues TO `+db.role+`;
+		GRANT INSERT, DELETE ON issue_custom_filter_values TO `+db.role+`;
+		GRANT EXECUTE ON FUNCTION issue_dependency_has_unknown_relationship(uuid) TO `+db.role+`;
+		GRANT EXECUTE ON FUNCTION append_issue_change(uuid,bigint,text,timestamptz,jsonb,jsonb) TO `+db.role+`;
+		GRANT EXECUTE ON FUNCTION append_issue_move_event(uuid, bigint, uuid, uuid) TO `+db.role+`;
+		INSERT INTO project_categories (id, project_id, name, enabled)
+			SELECT gen_random_uuid(), $1, c.name, true FROM project_categories c WHERE c.project_id=$2 LIMIT 1;
+		UPDATE project_members SET role_level=55 WHERE project_id=$2 AND actor_id=$3;
+		INSERT INTO project_members (project_id, actor_id, role_level) VALUES ($1, $3, 55) ON CONFLICT (project_id, actor_id) DO UPDATE SET role_level=55`,
+		publicProject, pilotProject, firstActor)
+	profiles := app.IssueProfiles{Identity: db.server.sessions}
+	baseProjects := projectpostgres.New(db.pool)
+	db.server.AttachProjects(baseProjects)
+	reader := issuepostgres.NewIssueReader(db.pool, app.IssueMovePolicies{Reader: baseProjects}, profiles)
+	db.server.AttachIssueRead(issues.NewReading(reader))
+	if err := db.server.AttachIssueMove(reader); err != nil {
+		t.Fatal(err)
+	}
+
+	insp := visit(db.server, http.MethodGet, workspacePath+"?project="+pilotProject+"&issue="+issueID, "", db.session, nil)
+	if insp.Code != http.StatusOK || !strings.Contains(insp.Body.String(), `id="issue-move-form"`) || !strings.Contains(insp.Body.String(), publicProject) {
+		t.Fatalf("expected #issue-move-form with destination %s in Inspector (code=%d)", publicProject, insp.Code)
+	}
+
+	send := issueLifecycleHTTPS(t, db.server)
+	headers := http.Header{"Origin": {testOrigin}, "Content-Type": {"application/json"},
+		issueMoveProofHeader: {db.server.issueMove.proof(firstActor, db.session, issueID, 1)}}
+	code, _, body := send(http.MethodPost, issueMovePath(issueID), db.session,
+		`{"destination_project_id":"`+publicProject+`","revision":1,"note":"Moved cleanly"}`, headers)
+	if code != http.StatusOK || !strings.Contains(body, publicProject) {
+		t.Fatalf("move via app.IssueMovePolicies failed: HTTP %d %q", code, body)
+	}
+}

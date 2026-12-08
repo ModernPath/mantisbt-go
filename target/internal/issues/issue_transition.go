@@ -258,9 +258,10 @@ func lifecycleResolution(policy LifecyclePolicy, current LifecycleState, action 
 
 // LifecycleOption is an available action derived from the current Inspector snapshot.
 type LifecycleOption struct {
-	Action LifecycleAction
-	Status int
-	Label  string
+	Action     LifecycleAction
+	Status     int
+	Resolution int
+	Label      string
 }
 
 type IssueLifecycleControls struct {

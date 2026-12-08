@@ -30,6 +30,7 @@ const issueLifecycleScript = `<script>
     selector.removeAttribute("aria-invalid");
     const change = {revision: Number(form.dataset.revision), action: selected.dataset.action};
     if (change.action === "change_status" || change.action === "resolve") change.status = Number(selected.value);
+    if (change.action === "resolve" && selected.dataset.resolution) change.resolution = Number(selected.dataset.resolution);
     try {
       const response = await fetch(form.action, {
         method: "PATCH",

@@ -216,7 +216,7 @@ func TestIssueInspectorResolveAndCloseHTML(t *testing.T) {
 
 	// 1. Inspector renders Resolve option before resolve.
 	insp1 := visit(db.server, http.MethodGet, workspacePath+"?project="+pilotProject+"&issue="+active, "", db.session, nil)
-	if insp1.Code != http.StatusOK || !strings.Contains(insp1.Body.String(), `data-action="resolve"`) {
+	if insp1.Code != http.StatusOK || !strings.Contains(insp1.Body.String(), `data-action="resolve"`) || !strings.Contains(insp1.Body.String(), `data-resolution="20"`) {
 		s := insp1.Body.String()
 		i := strings.Index(s, "issue-lifecycle-form")
 		if i < 0 { i = 0 }

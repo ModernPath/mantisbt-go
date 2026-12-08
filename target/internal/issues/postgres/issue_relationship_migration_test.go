@@ -69,10 +69,10 @@ func TestIssueRelationshipMigrationMixedUpgradeAndRuntimeWrites(t *testing.T) {
 	}
 	var upgrade string
 	for _, step := range packaged.Steps {
-		if step.Version == 17 {
+		if step.Version == 30 {
 			upgrade = step.SQL
 		}
-		if step.Version < 17 {
+		if step.Version < 30 {
 			relationshipTestExec(t, operator, step.SQL)
 		}
 	}

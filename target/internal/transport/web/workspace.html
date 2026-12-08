@@ -126,7 +126,7 @@
 <label for="issue-lifecycle-action">Available action</label>
 <select id="issue-lifecycle-action" required aria-describedby="issue-lifecycle-error">
 <option value="">Choose an action</option>
-{{range .Controls.Options}}{{if ne .Action "close"}}<option value="{{.Status}}" data-action="{{.Action}}">{{.Label}}</option>{{end}}{{end}}
+{{range .Controls.Options}}{{if ne .Action "close"}}<option value="{{.Status}}" data-action="{{.Action}}"{{if .Resolution}} data-resolution="{{.Resolution}}"{{end}}>{{.Label}}</option>{{end}}{{end}}
 </select>
 <button type="submit" disabled>Apply status change</button>
 <p id="issue-lifecycle-error" role="alert"></p><a href="#issue-inspector" data-reload-lifecycle hidden>Reload issue</a>
