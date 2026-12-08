@@ -28,3 +28,14 @@ CREATE TABLE issue_tag_policies (
     create_threshold smallint NOT NULL DEFAULT 25,
     manage_threshold smallint NOT NULL DEFAULT 70
 );
+
+CREATE TABLE issue_tag_events (
+    id bigserial PRIMARY KEY,
+    issue_id uuid NOT NULL REFERENCES issues(id),
+    tag_id uuid NOT NULL REFERENCES tag_definitions(id),
+    actor_id text NOT NULL,
+    event_type text NOT NULL,
+    previous_name text NOT NULL DEFAULT '',
+    new_name text NOT NULL DEFAULT '',
+    created_at timestamptz NOT NULL DEFAULT current_timestamp
+);

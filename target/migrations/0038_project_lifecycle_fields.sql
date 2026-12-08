@@ -18,6 +18,7 @@ CREATE TABLE project_lifecycle_field_definitions (
     write_threshold smallint NOT NULL DEFAULT 25 CHECK (write_threshold IN (10,25,40,55,70)),
     policy_verified boolean NOT NULL DEFAULT true,
     retired_at timestamptz,
+    legacy_field_id integer UNIQUE CHECK (legacy_field_id IS NULL OR legacy_field_id > 0),
     UNIQUE (project_id, field_key),
     CHECK (min_length IS NULL OR max_length IS NULL OR min_length <= max_length)
 );

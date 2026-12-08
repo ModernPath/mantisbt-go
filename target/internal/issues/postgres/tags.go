@@ -38,9 +38,17 @@ func (r *IssueReader) readTagPolicy(ctx context.Context, tx pgx.Tx, projectID st
 }
 
 func (r *IssueReader) ListAuthorizedTags(ctx context.Context, actor, query string) ([]issues.Tag, error) {
+	return r.ListAuthorizedTagsFiltered(ctx, actor, query, false, 1)
+}
+
+func (r *IssueReader) ListAuthorizedTagsFiltered(ctx context.Context, actor, query string, unusedOnly bool, page int) ([]issues.Tag, error) {
 	if actor == "" {
 		return nil, issues.ErrTagForbidden
 	}
+	if page < 1 {
+		page = 1
+	}
+	offset := (page - 1) * 20
 	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
 		return nil, err
@@ -56,7 +64,7 @@ func (r *IssueReader) ListAuthorizedTags(ctx context.Context, actor, query strin
 	}
 	q := strings.ToLower(strings.TrimSpace(query))
 	escaped := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(q)
-	args = append(args, escaped)
+	args = append(args, escaped, unusedOnly, offset)
 	rows, err := tx.Query(ctx, cte+`
 		SELECT t.id::text, t.name, t.description, t.created_by, t.created_at, t.retired_at,
 			count(DISTINCT ai.id)::int AS usage_count
@@ -66,8 +74,9 @@ func (r *IssueReader) ListAuthorizedTags(ctx context.Context, actor, query strin
 		WHERE t.retired_at IS NULL
 		  AND ($4 = '' OR t.normalized_name LIKE $4 || '%' ESCAPE '\')
 		GROUP BY t.id
+		HAVING ($5 = false OR count(DISTINCT ai.id) = 0)
 		ORDER BY t.normalized_name, t.id
-		LIMIT 20`, args...)
+		LIMIT 20 OFFSET $6`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -227,6 +236,10 @@ func (r *IssueReader) UpdateTag(ctx context.Context, actor, tagID, name, descrip
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO issue_history (issue_id, actor_id, event_type)
 			SELECT issue_id, $2, 'tag_renamed' FROM issue_tag_associations WHERE tag_id=$1::uuid`, tagID, actor); err != nil {
+			return issues.Tag{}, err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO issue_tag_events (issue_id, tag_id, actor_id, event_type, previous_name, new_name)
+			SELECT issue_id, $1::uuid, $2, 'tag_renamed', $3, $4 FROM issue_tag_associations WHERE tag_id=$1::uuid`, tagID, actor, oldName, clean); err != nil {
 			return issues.Tag{}, err
 		}
 	}

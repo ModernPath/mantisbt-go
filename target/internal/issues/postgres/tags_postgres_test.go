@@ -3,6 +3,8 @@ package postgres
 import (
 	"context"
 	"errors"
+	"fmt"
+	"sync"
 	"testing"
 
 	"mantisbtmodern.local/pilot/internal/issues"
@@ -188,6 +190,13 @@ func TestIssueTagsDetachUpdateRetireAndCapPostgres(t *testing.T) {
 	if renameCount != 1 {
 		t.Fatalf("expected 1 tag_renamed event after semantic rename, got %d", renameCount)
 	}
+	var evActor, evType, evPrev, evNew string
+	if err := pool.QueryRow(ctx, `SELECT actor_id, event_type, previous_name, new_name FROM issue_tag_events WHERE issue_id=$1::uuid AND tag_id=$2::uuid`, issOpen, creatorTag.ID).Scan(&evActor, &evType, &evPrev, &evNew); err != nil {
+		t.Fatalf("query issue_tag_events: %v", err)
+	}
+	if evActor != "alice" || evType != "tag_renamed" || evPrev != "CreatorOwned" || evNew != "RenamedTag" {
+		t.Fatalf("unexpected issue_tag_events row: actor=%q type=%q prev=%q new=%q", evActor, evType, evPrev, evNew)
+	}
 
 	// 4. RetireTag bumps write_revision and emits tag_detached.
 	var revBefore int
@@ -295,5 +304,93 @@ func TestIssueTagsAttachByUUIDAndWildcardPrefixPostgres(t *testing.T) {
 		if len(got) != 0 {
 			t.Fatalf("expected 0 matches for wildcard query %q, got %+v", q, got)
 		}
+	}
+}
+
+func TestIssueTagsReconcileEmptyFilteredAndConcurrentRacePostgres(t *testing.T) {
+	pool := dependencyTestPool(t)
+	ctx := context.Background()
+
+	const (
+		projID = "94840000-0000-4000-8000-000000000001"
+		catID  = "94840000-0000-4000-8000-000000000002"
+		issID  = "94840000-0000-4000-8000-000000000003"
+	)
+
+	for _, stmt := range []string{
+		`INSERT INTO projects (id, name, enabled, is_public) VALUES ('` + projID + `', 'TagGaps', true, true)`,
+		`INSERT INTO project_categories (id, project_id, name, enabled) VALUES ('` + catID + `', '` + projID + `', 'C1', true)`,
+		`INSERT INTO project_members (project_id, actor_id, role_level) VALUES ('` + projID + `', 'bob', 70)`,
+		`INSERT INTO issues (id, project_id, category_id, reporter_id, summary, description, steps, additional_information, status, resolution, visibility) VALUES
+			('` + issID + `', '` + projID + `', '` + catID + `', 'bob', 'GapIss', 'd', '', '', 'new', 'open', 'public')`,
+	} {
+		if _, err := pool.Exec(ctx, stmt); err != nil {
+			t.Fatalf("seed tag gaps test: %v", err)
+		}
+	}
+
+	reader := NewIssueReader(pool, projectstore.New(pool), tagTestProfiles{"bob": "bob"})
+
+	// 1. Empty-set ReconcileIssueTags clears all attached tags.
+	if _, err := reader.AttachIssueTags(ctx, "bob", issID, []string{"ClearA", "ClearB"}); err != nil {
+		t.Fatalf("AttachIssueTags before empty reconcile: %v", err)
+	}
+	cleared, err := reader.ReconcileIssueTags(ctx, "bob", issID, []string{})
+	if err != nil || len(cleared) != 0 {
+		t.Fatalf("ReconcileIssueTags empty: len=%d err=%v", len(cleared), err)
+	}
+	remaining, err := reader.ListIssueTags(ctx, "bob", issID)
+	if err != nil || len(remaining) != 0 {
+		t.Fatalf("ListIssueTags after empty reconcile: len=%d err=%v", len(remaining), err)
+	}
+
+	// 2. ListAuthorizedTagsFiltered: unusedOnly=true and page=2 pagination.
+	for i := 1; i <= 25; i++ {
+		if _, err := reader.CreateTag(ctx, "bob", fmt.Sprintf("pgtag-%02d", i), ""); err != nil {
+			t.Fatalf("CreateTag pgtag-%02d: %v", i, err)
+		}
+	}
+	if _, err := reader.AttachIssueTags(ctx, "bob", issID, []string{"pgtag-01"}); err != nil {
+		t.Fatalf("AttachIssueTags pgtag-01: %v", err)
+	}
+	unusedPage1, err := reader.ListAuthorizedTagsFiltered(ctx, "bob", "pgtag-", true, 1)
+	if err != nil || len(unusedPage1) != 20 {
+		t.Fatalf("ListAuthorizedTagsFiltered unused page 1: len=%d err=%v", len(unusedPage1), err)
+	}
+	for _, tg := range unusedPage1 {
+		if tg.Name == "pgtag-01" || tg.UsageCount != 0 {
+			t.Fatalf("unexpected used tag in unusedOnly=true page 1: %+v", tg)
+		}
+	}
+	unusedPage2, err := reader.ListAuthorizedTagsFiltered(ctx, "bob", "pgtag-", true, 2)
+	if err != nil || len(unusedPage2) != 4 {
+		t.Fatalf("ListAuthorizedTagsFiltered unused page 2: len=%d err=%v", len(unusedPage2), err)
+	}
+
+	// 3. Concurrent AttachIssueTags race safety.
+	if _, err := reader.ReconcileIssueTags(ctx, "bob", issID, []string{}); err != nil {
+		t.Fatalf("clear before race test: %v", err)
+	}
+	const workers = 8
+	errs := make(chan error, workers)
+	var wg sync.WaitGroup
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, err := reader.AttachIssueTags(ctx, "bob", issID, []string{"RaceTagA", "RaceTagB"})
+			errs <- err
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatalf("concurrent AttachIssueTags failed: %v", err)
+		}
+	}
+	finalTags, err := reader.ListIssueTags(ctx, "bob", issID)
+	if err != nil || len(finalTags) != 2 {
+		t.Fatalf("expected 2 tags after concurrent attach, got len=%d err=%v", len(finalTags), err)
 	}
 }

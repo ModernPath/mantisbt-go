@@ -18,25 +18,36 @@ type stubRevisionStore struct {
 	err        error
 }
 
-func (s *stubRevisionStore) ListIssueFieldRevisions(_ context.Context, _, _, field string, _ int64, limit int) ([]issues.FieldRevision, error) {
+func (s *stubRevisionStore) ListIssueFieldRevisions(_ context.Context, _, _, field string, before int64, limit int) ([]issues.FieldRevision, error) {
 	s.fieldCalls = append(s.fieldCalls, field)
 	if s.err != nil {
 		return nil, s.err
 	}
-	revs := s.fieldRevs[field]
-	if len(revs) > limit {
-		return revs[:limit], nil
+	var out []issues.FieldRevision
+	for _, r := range s.fieldRevs[field] {
+		if before <= 0 || r.Version < before {
+			out = append(out, r)
+			if len(out) >= limit {
+				break
+			}
+		}
 	}
-	return revs, nil
+	return out, nil
 }
-func (s *stubRevisionStore) ListNoteRevisions(_ context.Context, _, _, _ string, _ int64, limit int) ([]issues.NoteRevision, error) {
+func (s *stubRevisionStore) ListNoteRevisions(_ context.Context, _, _, _ string, before int64, limit int) ([]issues.NoteRevision, error) {
 	if s.err != nil {
 		return nil, s.err
 	}
-	if len(s.noteRevs) > limit {
-		return s.noteRevs[:limit], nil
+	var out []issues.NoteRevision
+	for _, r := range s.noteRevs {
+		if before <= 0 || r.Version < before {
+			out = append(out, r)
+			if len(out) >= limit {
+				break
+			}
+		}
 	}
-	return s.noteRevs, nil
+	return out, nil
 }
 
 func TestWebRevisionsRoutes(t *testing.T) {
@@ -95,6 +106,12 @@ func TestWebRevisionsRoutes(t *testing.T) {
 	if ovResp.Fields["steps_to_reproduce"].HasOlder || len(ovResp.Fields["steps_to_reproduce"].Revisions) != 1 {
 		t.Fatalf("overview steps = %+v", ovResp.Fields["steps_to_reproduce"])
 	}
+	if len(ovResp.Fields) != 2 {
+		t.Fatalf("overview should omit empty fields, got %+v", ovResp.Fields)
+	}
+	if _, hasAddl := ovResp.Fields["additional_information"]; hasAddl {
+		t.Fatalf("overview should omit empty additional_information")
+	}
 
 	// 3. Note revisions has_older pagination.
 	reqNote := httptest.NewRequest(http.MethodGet, testOrigin+"/workspace/api/issues/22222222-2222-4222-8222-222222222222/notes/33333333-3333-4333-8333-333333333333/revisions?limit=2", nil)
@@ -111,13 +128,77 @@ func TestWebRevisionsRoutes(t *testing.T) {
 		t.Fatalf("note resp = %+v, err=%v", noteResp, err)
 	}
 
-	// 4. Malformed query params -> 404.
-	for _, qs := range []string{"before=abc", "before=-1", "limit=abc", "limit=0", "limit=-3"} {
+	// 4. Malformed, duplicate, and conflicting query params -> 404.
+	for _, qs := range []string{
+		"before=abc", "before=-1", "limit=abc", "limit=0", "limit=-3",
+		"revision=abc", "revision=0", "revision=-2", "revision=",
+		"before=2&revision=1", "before=0&revision=1",
+		"field=description&field=steps_to_reproduce",
+		"before=2&before=3", "limit=1&limit=2", "revision=1&revision=2",
+	} {
 		badReq := httptest.NewRequest(http.MethodGet, testOrigin+"/workspace/api/issues/22222222-2222-4222-8222-222222222222/revisions?"+qs, nil)
 		badReq.AddCookie(&http.Cookie{Name: sessionCookie, Value: tok})
 		badRec := httptest.NewRecorder()
-		if !srv.handleRevisionRoute(badRec, badReq) || badRec.Code != http.StatusNotFound {
-			t.Fatalf("malformed query %q status = %d, want 404", qs, badRec.Code)
+		if !srv.handleRevisionRoute(badRec, badReq) || badRec.Code != http.StatusNotFound || strings.TrimSpace(badRec.Body.String()) != "Issue unavailable." {
+			t.Fatalf("malformed query %q status = %d body = %q, want 404 Issue unavailable.", qs, badRec.Code, badRec.Body.String())
+		}
+	}
+
+	// 4b. revision=<n> selector -> 200 on single field, omitted field, and note route; 404 when missing.
+	reqRevField := httptest.NewRequest(http.MethodGet, testOrigin+"/workspace/api/issues/22222222-2222-4222-8222-222222222222/revisions?field=description&revision=2", nil)
+	reqRevField.AddCookie(&http.Cookie{Name: sessionCookie, Value: tok})
+	recRevField := httptest.NewRecorder()
+	if !srv.handleRevisionRoute(recRevField, reqRevField) || recRevField.Code != http.StatusOK {
+		t.Fatalf("GET field revision=2 status = %d, want 200", recRevField.Code)
+	}
+	var revFieldResp struct {
+		Revisions []issues.FieldRevision `json:"revisions"`
+		HasOlder  bool                   `json:"has_older"`
+	}
+	if err := json.Unmarshal(recRevField.Body.Bytes(), &revFieldResp); err != nil || len(revFieldResp.Revisions) != 1 || revFieldResp.Revisions[0].Version != 2 {
+		t.Fatalf("field revision=2 resp = %+v, err=%v", revFieldResp, err)
+	}
+
+	reqRevOv := httptest.NewRequest(http.MethodGet, testOrigin+"/workspace/api/issues/22222222-2222-4222-8222-222222222222/revisions?revision=2", nil)
+	reqRevOv.AddCookie(&http.Cookie{Name: sessionCookie, Value: tok})
+	recRevOv := httptest.NewRecorder()
+	if !srv.handleRevisionRoute(recRevOv, reqRevOv) || recRevOv.Code != http.StatusOK {
+		t.Fatalf("GET overview revision=2 status = %d, want 200", recRevOv.Code)
+	}
+	var revOvResp struct {
+		Fields map[string]struct {
+			Revisions []issues.FieldRevision `json:"revisions"`
+			HasOlder  bool                   `json:"has_older"`
+		} `json:"fields"`
+	}
+	if err := json.Unmarshal(recRevOv.Body.Bytes(), &revOvResp); err != nil || len(revOvResp.Fields) != 1 || len(revOvResp.Fields["description"].Revisions) != 1 || revOvResp.Fields["description"].Revisions[0].Version != 2 {
+		t.Fatalf("overview revision=2 resp = %+v, err=%v", revOvResp, err)
+	}
+
+	reqRevNote := httptest.NewRequest(http.MethodGet, testOrigin+"/workspace/api/issues/22222222-2222-4222-8222-222222222222/notes/33333333-3333-4333-8333-333333333333/revisions?revision=2", nil)
+	reqRevNote.AddCookie(&http.Cookie{Name: sessionCookie, Value: tok})
+	recRevNote := httptest.NewRecorder()
+	if !srv.handleRevisionRoute(recRevNote, reqRevNote) || recRevNote.Code != http.StatusOK {
+		t.Fatalf("GET note revision=2 status = %d, want 200", recRevNote.Code)
+	}
+	var revNoteResp struct {
+		Revisions []issues.NoteRevision `json:"revisions"`
+		HasOlder  bool                  `json:"has_older"`
+	}
+	if err := json.Unmarshal(recRevNote.Body.Bytes(), &revNoteResp); err != nil || len(revNoteResp.Revisions) != 1 || revNoteResp.Revisions[0].Version != 2 {
+		t.Fatalf("note revision=2 resp = %+v, err=%v", revNoteResp, err)
+	}
+
+	for _, missingTarget := range []string{
+		testOrigin + "/workspace/api/issues/22222222-2222-4222-8222-222222222222/revisions?field=description&revision=99",
+		testOrigin + "/workspace/api/issues/22222222-2222-4222-8222-222222222222/revisions?revision=99",
+		testOrigin + "/workspace/api/issues/22222222-2222-4222-8222-222222222222/notes/33333333-3333-4333-8333-333333333333/revisions?revision=99",
+	} {
+		missReq := httptest.NewRequest(http.MethodGet, missingTarget, nil)
+		missReq.AddCookie(&http.Cookie{Name: sessionCookie, Value: tok})
+		missRec := httptest.NewRecorder()
+		if !srv.handleRevisionRoute(missRec, missReq) || missRec.Code != http.StatusNotFound {
+			t.Fatalf("missing revision %s status = %d, want 404", missingTarget, missRec.Code)
 		}
 	}
 

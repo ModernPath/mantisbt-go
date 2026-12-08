@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
 	"mantisbtmodern.local/pilot/internal/issues"
 	projectstore "mantisbtmodern.local/pilot/internal/projects/postgres"
 )
@@ -95,7 +96,7 @@ func TestIssueRevisionsAndFormattingPostgres(t *testing.T) {
 		t.Fatalf("note page2 len=%d err=%v", len(np2), err)
 	}
 	np3, err := reader.ListNoteRevisions(ctx, "bob", issID, notePub, np2[len(np2)-1].Version, 25)
-	if err != nil || len(np3) != 4 || np3[2].Version != 2 || np3[2].PreviousBody != "note-1" || np3[3].Version != 1 || np3[3].ActorID != "alice" || np3[3].Body != "note-1" {
+	if err != nil || len(np3) != 4 || np3[2].Version != 2 || np3[2].PreviousBody != "note-1" || np3[3].Version != 1 || np3[3].ActorID == nil || *np3[3].ActorID != "alice" || np3[3].CreatedAt == nil || np3[3].Body != "note-1" {
 		t.Fatalf("note page3 = %+v, err=%v", np3, err)
 	}
 	if _, err := reader.ListNoteRevisions(ctx, "alice", issID, notePrv, 0, 25); !errors.Is(err, issues.ErrIssueUnavailable) {
@@ -154,5 +155,67 @@ func TestIssueRevisionsAndFormattingPostgres(t *testing.T) {
 				}
 			}
 		}
+	}
+
+	// 4. Two-connection REPEATABLE READ snapshot coherence.
+	conn1, err := pool.Acquire(ctx)
+	if err != nil {
+		t.Fatalf("acquire conn1: %v", err)
+	}
+	defer conn1.Release()
+	conn2, err := pool.Acquire(ctx)
+	if err != nil {
+		t.Fatalf("acquire conn2: %v", err)
+	}
+	defer conn2.Release()
+
+	tx1, err := conn1.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		t.Fatalf("begin repeatable read tx1: %v", err)
+	}
+	defer tx1.Rollback(ctx)
+	profBefore, err := reader.readFormattingPolicyTx(ctx, tx1, projID)
+	if err != nil || profBefore.RevisionViewThreshold != 55 {
+		t.Fatalf("tx1 initial policy = %+v, err=%v", profBefore, err)
+	}
+
+	// Concurrent commit on conn2 adds v55 field/note revisions and raises threshold to 70.
+	if _, err := conn2.Exec(ctx, `UPDATE project_formatting_policies SET revision_view_threshold=70 WHERE project_id=$1::uuid`, projID); err != nil {
+		t.Fatalf("conn2 update policy: %v", err)
+	}
+	if _, err := conn2.Exec(ctx, `INSERT INTO issue_field_revisions (issue_id, field_key, version, change_id, body, actor_id, occurred_at, provenance) VALUES ($1::uuid, 'description', 55, $2::uuid, 'desc-55', 'bob', current_timestamp, 'edit')`, issID, changeID); err != nil {
+		t.Fatalf("conn2 insert field v55: %v", err)
+	}
+	if _, err := conn2.Exec(ctx, `INSERT INTO issue_note_revisions (issue_id, note_id, version, actor_id, previous_body, body, created_at) VALUES ($1::uuid, $2::uuid, 55, 'bob', 'note-54', 'note-55', current_timestamp)`, issID, notePub); err != nil {
+		t.Fatalf("conn2 insert note v55: %v", err)
+	}
+
+	// tx1 must still observe the snapshot from before conn2 committed.
+	profSnap, err := reader.readFormattingPolicyTx(ctx, tx1, projID)
+	if err != nil || profSnap.RevisionViewThreshold != 55 {
+		t.Fatalf("tx1 snapshot policy = %+v, err=%v", profSnap, err)
+	}
+	var snapFieldTop, snapNoteTop int64
+	if err := tx1.QueryRow(ctx, `SELECT version FROM read_issue_field_revisions($1::uuid, 'description', 0, 1)`, issID).Scan(&snapFieldTop); err != nil || snapFieldTop != 54 {
+		t.Fatalf("tx1 snapshot field top = %d, err=%v", snapFieldTop, err)
+	}
+	if err := tx1.QueryRow(ctx, `SELECT version FROM read_note_revisions($1::uuid, $2::uuid, 0, 1)`, issID, notePub).Scan(&snapNoteTop); err != nil || snapNoteTop != 54 {
+		t.Fatalf("tx1 snapshot note top = %d, err=%v", snapNoteTop, err)
+	}
+	if err := tx1.Commit(ctx); err != nil {
+		t.Fatalf("commit tx1: %v", err)
+	}
+
+	// New transactions after conn2 commit see threshold=70 (blocking bob=55) and v55 for reporter/author alice.
+	if _, err := reader.ListIssueFieldRevisions(ctx, "bob", issID, "description", 0, 1); !errors.Is(err, issues.ErrRevisionForbidden) {
+		t.Fatalf("expected ErrRevisionForbidden for bob after threshold=70, got %v", err)
+	}
+	afterField, err := reader.ListIssueFieldRevisions(ctx, "alice", issID, "description", 0, 1)
+	if err != nil || len(afterField) != 1 || afterField[0].Version != 55 {
+		t.Fatalf("after conn2 field top = %+v, err=%v", afterField, err)
+	}
+	afterNote, err := reader.ListNoteRevisions(ctx, "alice", issID, notePub, 0, 1)
+	if err != nil || len(afterNote) != 1 || afterNote[0].Version != 55 {
+		t.Fatalf("after conn2 note top = %+v, err=%v", afterNote, err)
 	}
 }

@@ -190,3 +190,103 @@ func TestProjectLifecycleFieldsValidationPostgres(t *testing.T) {
 		t.Fatalf("unverified Resolve = %v, err=%v", dec, err)
 	}
 }
+
+func TestProjectLifecycleFieldsLegacySyncAndLimitPostgres(t *testing.T) {
+	ctx := context.Background()
+	pool := appTestPool(t)
+
+	const (
+		projID = "10030000-0000-4000-8000-000000000101"
+		catID  = "10030000-0000-4000-8000-000000000102"
+		issID  = "10030000-0000-4000-8000-000000000103"
+	)
+	for _, stmt := range []string{
+		`INSERT INTO projects (id, name, enabled, is_public) VALUES ('` + projID + `', 'Proj1003Legacy', true, true)`,
+		`INSERT INTO project_categories (id, project_id, name, enabled) VALUES ('` + catID + `', '` + projID + `', 'C1', true)`,
+		`INSERT INTO project_members (project_id, actor_id, role_level) VALUES ('` + projID + `', 'bob', 55)`,
+		`INSERT INTO issues (id, project_id, category_id, reporter_id, summary, description, steps, additional_information, status, resolution, visibility) VALUES
+			('` + issID + `', '` + projID + `', '` + catID + `', 'bob', 'Iss1003Legacy', 'd', '', '', 'new', 'open', 'public')`,
+		`INSERT INTO project_lifecycle_field_definitions (project_id, field_key, label, field_type, required_on_resolve, legacy_field_id) VALUES ('` + projID + `', 'legacy_sync', 'Legacy Sync', 'string', true, 701)`,
+		`INSERT INTO project_lifecycle_field_definitions (project_id, field_key, label, field_type) VALUES ('` + projID + `', 'plain_field', 'Plain Field', 'string')`,
+	} {
+		if _, err := pool.Exec(ctx, stmt); err != nil {
+			t.Fatalf("seed legacy sync: %v", err)
+		}
+	}
+
+	policies := IssueMovePolicies{Reader: projectstore.New(pool)}
+
+	// 1. SaveIssueLifecycleFieldValues syncs legacy_field_id definitions to issue_custom_filter_values on insert and update.
+	for _, want := range []string{"initial", "updated"} {
+		tx, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatalf("begin tx (%s): %v", want, err)
+		}
+		if err := policies.SaveIssueLifecycleFieldValues(ctx, tx, "bob", projID, issID, map[string]string{
+			"legacy_sync": want,
+			"plain_field": "ignored-by-reporting",
+		}); err != nil {
+			t.Fatalf("SaveIssueLifecycleFieldValues (%s): %v", want, err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatalf("commit (%s): %v", want, err)
+		}
+		var got string
+		if err := pool.QueryRow(ctx, `SELECT value FROM issue_custom_filter_values WHERE issue_id=$1::uuid AND legacy_field_id=701`, issID).Scan(&got); err != nil {
+			t.Fatalf("query issue_custom_filter_values (%s): %v", want, err)
+		}
+		if got != want {
+			t.Fatalf("issue_custom_filter_values.value = %q, want %q", got, want)
+		}
+		var count int
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM issue_custom_filter_values WHERE issue_id=$1::uuid`, issID).Scan(&count); err != nil {
+			t.Fatalf("count issue_custom_filter_values: %v", err)
+		}
+		if count != 1 {
+			t.Fatalf("issue_custom_filter_values count = %d, want 1", count)
+		}
+	}
+
+	// 2. Up to 64 active definitions are allowed (exercising FOR SHARE inside a tx); > 64 active definitions yield LifecycleFieldsUnverified.
+	for i := 2; i < 64; i++ {
+		key := fmt.Sprintf("extra_%02d", i)
+		if _, err := pool.Exec(ctx, `INSERT INTO project_lifecycle_field_definitions (project_id, field_key, label, field_type) VALUES ($1::uuid, $2, $2, 'string')`, projID, key); err != nil {
+			t.Fatalf("insert %s: %v", key, err)
+		}
+	}
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatalf("begin check tx (64 defs): %v", err)
+	}
+	dec, err := policies.CheckLifecycleFields(ctx, tx, "bob", projID, issID, projects.LifecycleFieldsResolve)
+	_ = tx.Rollback(ctx)
+	if err != nil || dec != projects.LifecycleFieldsAllowed {
+		t.Fatalf("64 active defs Resolve = %v, err=%v", dec, err)
+	}
+
+	if _, err := pool.Exec(ctx, `INSERT INTO project_lifecycle_field_definitions (project_id, field_key, label, field_type) VALUES ($1::uuid, 'extra_64', 'extra_64', 'string')`, projID); err != nil {
+		t.Fatalf("insert extra_64: %v", err)
+	}
+	tx, err = pool.Begin(ctx)
+	if err != nil {
+		t.Fatalf("begin check tx (65 defs): %v", err)
+	}
+	dec, err = policies.CheckLifecycleFields(ctx, tx, "bob", projID, issID, projects.LifecycleFieldsResolve)
+	_ = tx.Rollback(ctx)
+	if err != nil || dec != projects.LifecycleFieldsUnverified {
+		t.Fatalf("65 active defs Resolve = %v, err=%v", dec, err)
+	}
+
+	if _, err := pool.Exec(ctx, `UPDATE project_lifecycle_field_definitions SET retired_at=current_timestamp WHERE project_id=$1::uuid AND field_key='extra_64'`, projID); err != nil {
+		t.Fatalf("retire extra_64: %v", err)
+	}
+	tx, err = pool.Begin(ctx)
+	if err != nil {
+		t.Fatalf("begin check tx (64 active + 1 retired): %v", err)
+	}
+	dec, err = policies.CheckLifecycleFields(ctx, tx, "bob", projID, issID, projects.LifecycleFieldsResolve)
+	_ = tx.Rollback(ctx)
+	if err != nil || dec != projects.LifecycleFieldsAllowed {
+		t.Fatalf("64 active + 1 retired Resolve = %v, err=%v", dec, err)
+	}
+}

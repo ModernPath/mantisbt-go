@@ -43,11 +43,11 @@ type FieldRevision struct {
 }
 
 type NoteRevision struct {
-	Version      int64     `json:"version"`
-	ActorID      string    `json:"actor_id"`
-	PreviousBody string    `json:"previous_body"`
-	Body         string    `json:"body"`
-	CreatedAt    time.Time `json:"created_at"`
+	Version      int64      `json:"version"`
+	ActorID      *string    `json:"actor_id,omitempty"`
+	PreviousBody string     `json:"previous_body"`
+	Body         string     `json:"body"`
+	CreatedAt    *time.Time `json:"created_at,omitempty"`
 }
 
 var (

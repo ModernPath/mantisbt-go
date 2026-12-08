@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"sync"
 	"testing"
 
 	"mantisbtmodern.local/pilot/internal/issues"
@@ -240,5 +241,141 @@ func TestMentionConfigAndSpans(t *testing.T) {
 	want := []string{"alice", "bob", "dave"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("ExtractMentionSpans = %v, want %v", got, want)
+	}
+}
+
+func TestStopMonitoringIdempotencyAndRowPreservation(t *testing.T) {
+	pool := dependencyTestPool(t)
+	ctx := context.Background()
+
+	const (
+		proj = "94910000-0000-4000-8000-000000000001"
+		cat  = "94910000-0000-4000-8000-000000000002"
+		issA = "94910000-0000-4000-8000-000000000003"
+		issB = "94910000-0000-4000-8000-000000000004"
+	)
+
+	for _, stmt := range []string{
+		`INSERT INTO projects (id, name, enabled, is_public) VALUES ('` + proj + `', 'StopIdem949', true, true)`,
+		`INSERT INTO project_categories (id, project_id, name, enabled) VALUES ('` + cat + `', '` + proj + `', 'C1', true)`,
+		`INSERT INTO project_members (project_id, actor_id, role_level) VALUES ('` + proj + `', 'alice', 25), ('` + proj + `', 'bob', 55), ('` + proj + `', 'carol', 25)`,
+		`INSERT INTO issues (id, project_id, category_id, reporter_id, summary, description, steps, additional_information, status, resolution, visibility) VALUES
+			('` + issA + `', '` + proj + `', '` + cat + `', 'alice', 'Issue A', 'd', '', '', 'new', 'open', 'public'),
+			('` + issB + `', '` + proj + `', '` + cat + `', 'bob', 'Issue B', 'd', '', '', 'new', 'open', 'public')`,
+	} {
+		if _, err := pool.Exec(ctx, stmt); err != nil {
+			t.Fatalf("seed stop idempotency: %v", err)
+		}
+	}
+
+	profiles := tagTestProfiles{"alice": "alice", "bob": "bob", "carol": "carol"}
+	reader := NewIssueReader(pool, projectstore.New(pool), profiles)
+
+	if err := reader.StartMonitoring(ctx, "alice", "alice", issA); err != nil {
+		t.Fatalf("StartMonitoring alice on issA: %v", err)
+	}
+	if err := reader.StartMonitoring(ctx, "bob", "carol", issA); err != nil {
+		t.Fatalf("StartMonitoring carol on issA: %v", err)
+	}
+	if err := reader.StartMonitoring(ctx, "bob", "bob", issB); err != nil {
+		t.Fatalf("StartMonitoring bob on issB: %v", err)
+	}
+
+	if err := reader.StopMonitoring(ctx, "bob", "carol", issA); err != nil {
+		t.Fatalf("first StopMonitoring carol on issA: %v", err)
+	}
+	if err := reader.StopMonitoring(ctx, "bob", "carol", issA); err != nil {
+		t.Fatalf("second StopMonitoring carol on issA (idempotent): %v", err)
+	}
+
+	listA, err := reader.ListMonitors(ctx, "bob", issA)
+	if err != nil || len(listA) != 1 || listA[0].ActorID != "alice" {
+		t.Fatalf("issA monitors = %+v, err=%v, want [alice]", listA, err)
+	}
+	listB, err := reader.ListMonitors(ctx, "bob", issB)
+	if err != nil || len(listB) != 1 || listB[0].ActorID != "bob" {
+		t.Fatalf("issB monitors = %+v, err=%v, want [bob]", listB, err)
+	}
+
+	var removedEvents, removedHistory int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM issue_monitor_events WHERE issue_id=$1::uuid AND target_actor_id='carol' AND action='removed'`, issA).Scan(&removedEvents); err != nil {
+		t.Fatalf("query issue_monitor_events: %v", err)
+	}
+	if removedEvents != 1 {
+		t.Fatalf("removedEvents = %d, want 1", removedEvents)
+	}
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM issue_history WHERE issue_id=$1::uuid AND event_type='monitor_removed'`, issA).Scan(&removedHistory); err != nil {
+		t.Fatalf("query issue_history: %v", err)
+	}
+	if removedHistory != 1 {
+		t.Fatalf("removedHistory = %d, want 1", removedHistory)
+	}
+}
+
+func TestConcurrentStartMonitoring(t *testing.T) {
+	pool := dependencyTestPool(t)
+	ctx := context.Background()
+
+	const (
+		proj = "94920000-0000-4000-8000-000000000001"
+		cat  = "94920000-0000-4000-8000-000000000002"
+		iss  = "94920000-0000-4000-8000-000000000003"
+	)
+
+	for _, stmt := range []string{
+		`INSERT INTO projects (id, name, enabled, is_public) VALUES ('` + proj + `', 'ConcStart949', true, true)`,
+		`INSERT INTO project_categories (id, project_id, name, enabled) VALUES ('` + cat + `', '` + proj + `', 'C1', true)`,
+		`INSERT INTO project_members (project_id, actor_id, role_level) VALUES ('` + proj + `', 'alice', 25)`,
+		`INSERT INTO issues (id, project_id, category_id, reporter_id, summary, description, steps, additional_information, status, resolution, visibility) VALUES
+			('` + iss + `', '` + proj + `', '` + cat + `', 'alice', 'Concurrent', 'd', '', '', 'new', 'open', 'public')`,
+	} {
+		if _, err := pool.Exec(ctx, stmt); err != nil {
+			t.Fatalf("seed concurrent StartMonitoring: %v", err)
+		}
+	}
+
+	profiles := tagTestProfiles{"alice": "alice"}
+	reader := NewIssueReader(pool, projectstore.New(pool), profiles)
+
+	const workers = 6
+	start := make(chan struct{})
+	errs := make(chan error, workers)
+	var wg sync.WaitGroup
+	for range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			errs <- reader.StartMonitoring(ctx, "alice", "alice", iss)
+		}()
+	}
+	close(start)
+	wg.Wait()
+	close(errs)
+
+	for err := range errs {
+		if err != nil {
+			t.Fatalf("concurrent StartMonitoring error: %v", err)
+		}
+	}
+
+	var monitorCount, eventCount, historyCount int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM issue_monitors WHERE issue_id=$1::uuid`, iss).Scan(&monitorCount); err != nil {
+		t.Fatalf("count issue_monitors: %v", err)
+	}
+	if monitorCount != 1 {
+		t.Fatalf("issue_monitors count = %d, want 1", monitorCount)
+	}
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM issue_monitor_events WHERE issue_id=$1::uuid AND action='added'`, iss).Scan(&eventCount); err != nil {
+		t.Fatalf("count issue_monitor_events: %v", err)
+	}
+	if eventCount != 1 {
+		t.Fatalf("issue_monitor_events count = %d, want 1", eventCount)
+	}
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM issue_history WHERE issue_id=$1::uuid AND event_type='monitor_added'`, iss).Scan(&historyCount); err != nil {
+		t.Fatalf("count issue_history: %v", err)
+	}
+	if historyCount != 1 {
+		t.Fatalf("issue_history count = %d, want 1", historyCount)
 	}
 }
