@@ -22,7 +22,6 @@ import (
 	identitystore "mantisbtmodern.local/pilot/internal/identity/postgres"
 	"mantisbtmodern.local/pilot/internal/issues"
 	reportstore "mantisbtmodern.local/pilot/internal/issues/postgres"
-	"mantisbtmodern.local/pilot/internal/jobs/inventory"
 	"mantisbtmodern.local/pilot/internal/operations"
 	projectstore "mantisbtmodern.local/pilot/internal/projects/postgres"
 	queuestore "mantisbtmodern.local/pilot/internal/reporting/postgres"
@@ -39,7 +38,7 @@ func main() {
 		os.Exit(runDiagnose(os.Args[1:], os.Getenv, os.Stdout, diagnoseOptions{}))
 	}
 	if len(os.Args) > 1 && os.Args[1] == "jobs" {
-		os.Exit(runJobs(os.Args[1:], os.Stdout, inventory.Load))
+		os.Exit(runJobsProcess(os.Args[1:], jobsOptions{}))
 	}
 	if len(os.Args) > 1 && os.Args[1] == "import" {
 		// Epic 974: legacy extraction and load rehearsal.

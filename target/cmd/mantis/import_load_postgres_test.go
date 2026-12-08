@@ -384,6 +384,15 @@ func TestLoadRollsBackBatchOnConflictingTargetRow(t *testing.T) {
 			setup: `INSERT INTO @.projects (id, name, enabled, is_public) VALUES (gen_random_uuid(), 'Synthetic private project', true, true)`},
 		{name: "legacy_actor_number", group: "actors", key: "7402",
 			setup: `INSERT INTO @.legacy_actor_aliases (legacy_actor_id, actor_id) VALUES (7402, 'someone-else')`},
+		{name: "legacy_issue_number", group: "issues", key: "7601",
+			setup: `INSERT INTO @.projects (id, name, enabled, is_public) VALUES ('11111111-1111-4111-8111-111111111111', 'Existing Go project', true, true);
+				INSERT INTO @.project_categories (id, project_id, name, enabled) VALUES ('22222222-2222-4222-8222-222222222222', '11111111-1111-4111-8111-111111111111', 'Existing Go category', true);
+				INSERT INTO @.issues (id, project_id, category_id, reporter_id, summary, description, steps, additional_information, status, resolution, visibility, legacy_issue_id) VALUES ('33333333-3333-4333-8333-333333333333', '11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222', 'someone-else', 'Existing Go issue', 'd', '', '', 'new', 'open', 'public', 7601)`},
+		{name: "legacy_note_number", group: "notes", key: "7711",
+			setup: `INSERT INTO @.projects (id, name, enabled, is_public) VALUES ('11111111-1111-4111-8111-111111111111', 'Existing Go project', true, true);
+				INSERT INTO @.project_categories (id, project_id, name, enabled) VALUES ('22222222-2222-4222-8222-222222222222', '11111111-1111-4111-8111-111111111111', 'Existing Go category', true);
+				INSERT INTO @.issues (id, project_id, category_id, reporter_id, summary, description, steps, additional_information, status, resolution, visibility) VALUES ('33333333-3333-4333-8333-333333333333', '11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222', 'someone-else', 'Existing Go issue', 'd', '', '', 'new', 'open', 'public');
+				INSERT INTO @.issue_notes (id, issue_id, legacy_note_id, author_id, note, visibility) VALUES ('44444444-4444-4444-8444-444444444444', '33333333-3333-4333-8333-333333333333', 7711, 'someone-else', 'Existing Go note', 'public')`},
 	} {
 		t.Run(conflict.name, func(t *testing.T) {
 			fixture := provisionImport(t)
