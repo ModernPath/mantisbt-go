@@ -13,6 +13,7 @@ type errorResponse struct {
 
 // WriteError writes the native error contract. A request identifier is an HTTP
 // header only. Field details, when present, belong to the submitted request.
+// SR-391 c:e0432922 the closed code list and {"code","message"} body.
 func WriteError(w http.ResponseWriter, _ *http.Request, status int, code, message string, fields any) {
 	switch code {
 	case "invalid_request", "validation_failed", "unauthenticated", "account_disabled", "account_protected",

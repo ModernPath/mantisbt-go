@@ -101,7 +101,7 @@ func (s *Server) Handle(method, pattern string, handler AuthorizedHandler) {
 		s.routes.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 			handler := route.handlers[r.Method]
 			if handler == nil {
-				methodNotAllowed(w, strings.Join(route.methods, ", "))
+				methodNotAllowed(w, strings.Join(route.methods, ", ")) // SR-391 c:25bc9e33
 				return
 			}
 			if prepareNativeBody(w, r) {
@@ -163,14 +163,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if s.options.Disabled {
+	if s.options.Disabled { // SR-389 c:7e7f58cb after authentication
 		WriteError(w, r, http.StatusServiceUnavailable, "api_disabled", "API disabled.", nil)
 		return
 	}
 
 	// Native errors use the same envelope on unregistered and noncanonical
 	// paths. Suppress ServeMux's automatic redirect for a cleaned path.
-	requestPath := r.URL.EscapedPath()
+	requestPath := r.URL.EscapedPath() // SR-391 c:25bc9e33
 	_, pattern := s.routes.Handler(r)
 	if s.patterns[pattern] == nil || path.Clean(requestPath) != strings.TrimSuffix(requestPath, "/") || pattern == requestPath+"/" {
 		WriteError(w, r, http.StatusNotFound, "not_found", "Not found.", nil)

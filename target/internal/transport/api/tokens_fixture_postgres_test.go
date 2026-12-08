@@ -87,6 +87,7 @@ type tokenFixture struct {
 	api      *api.Server
 	scope    app.TokenScope
 	handler  http.Handler
+	web      *web.Server
 }
 
 func openTokenFixture(t *testing.T) *tokenFixture {
@@ -172,12 +173,21 @@ func openTokenFixture(t *testing.T) *tokenFixture {
 	reader := projectstore.New(f.pool)
 	f.tokens = identity.NewTokenService(f.sessions, identitystore.NewTokenStore(f.pool), app.TokenProjects{Reader: reader}, rand.Reader)
 	f.scope = app.TokenScope{Projects: reader}
-	browser := web.New(f.sessions, authority, origin)
-	browser.AttachProjects(reader)
-	browser.AttachAPITokens(f.tokens)
-	f.api = api.New(f.tokens, f.scope, authority)
-	f.handler = api.Mount(browser, f.api)
+	f.web = web.New(f.sessions, authority, origin)
+	f.web.AttachProjects(reader)
+	f.web.AttachAPITokens(f.tokens)
+	f.mount(api.Options{})
 	return f
+}
+
+// mount rebuilds the native server with the account profiles and options,
+// as a restart with another configuration would (Epic 967).
+func (f *tokenFixture) mount(options api.Options) {
+	if options.Profiles == nil {
+		options.Profiles = f.sessions
+	}
+	f.api = api.New(f.tokens, f.scope, authority, options)
+	f.handler = api.Mount(f.web, f.api)
 }
 
 func (f *tokenFixture) exec(t *testing.T, sql string, args ...any) {

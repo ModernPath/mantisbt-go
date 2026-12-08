@@ -14,9 +14,9 @@ const (
 // not look up or touch a token and intentionally carry no service version.
 func (s *Server) nativeMetadata(w http.ResponseWriter, r *http.Request) bool {
 	header := w.Header()
-	header.Set("Cache-Control", nativeCacheControl)
+	header.Set("Cache-Control", nativeCacheControl) // SR-389 c:838be91a
 	header.Set("X-Request-Id", rand.Text())
-	if s.options.Offline {
+	if s.options.Offline { // SR-389 c:34d754e2
 		header.Del("X-Mantis-Version")
 		WriteError(w, r, http.StatusServiceUnavailable, "service_offline", "Mantis Offline", nil)
 		return false

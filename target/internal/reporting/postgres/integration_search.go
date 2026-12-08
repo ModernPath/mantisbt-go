@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -40,6 +41,9 @@ type IntegrationSearchReader struct {
 	pool     *pgxpool.Pool
 	access   QueueAccess
 	provider CompatibilityProvider
+	// AfterFilterRead, when set, runs inside the snapshot after the filter is
+	// read; tests commit a concurrent issue there (SR-394 c:b2242588).
+	AfterFilterRead func(context.Context)
 }
 
 func NewIntegrationSearch(pool *pgxpool.Pool, access QueueAccess, provider CompatibilityProvider) *IntegrationSearchReader {
@@ -139,6 +143,10 @@ func (r *IntegrationSearchReader) SearchIntegrationFilter(ctx context.Context, a
 		return nil, false, err
 	}
 
+	if r.AfterFilterRead != nil {
+		r.AfterFilterRead(ctx)
+	}
+	// SR-394 c:9fce5ba4 unsupported saved data searches with the project's default filter.
 	filter := r.provider.Config.Defaults(false)
 	var decoded reporting.CompatibilityFilter
 	if json.Unmarshal(payload, &decoded) == nil && decoded.Version == reporting.FilterVersion {
@@ -162,7 +170,11 @@ func (r *IntegrationSearchReader) SearchIntegrationFilter(ctx context.Context, a
 	}
 	limitBind := fmt.Sprintf("$%d", len(args)+1)
 	offsetBind := fmt.Sprintf("$%d", len(args)+2)
-	offset := int64(page-1) * int64(perPage)
+	// SR-393 c:42d792ad a page past the end is empty: the offset saturates instead of overflowing.
+	offset := int64(math.MaxInt64)
+	if int64(page-1) <= math.MaxInt64/int64(perPage) {
+		offset = int64(page-1) * int64(perPage)
+	}
 	args = append(args, int64(perPage)+1, offset)
 
 	rows, err := tx.Query(ctx, cte+`

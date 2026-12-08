@@ -56,7 +56,7 @@ func (s *Server) searchFilterIssues(w http.ResponseWriter, r *http.Request, prin
 	}
 	page, err := ParsePage(r)
 	if err != nil {
-		WriteError(w, r, http.StatusBadRequest, "validation_failed", err.Error(), nil)
+		RefusePage(w, r, err) // SR-393 c:8218a5ee the refusal names the field in fields
 		return
 	}
 	items, hasNext, err := search.SearchFilter(r.Context(), principal.Token.OwnerID, projectID, r.PathValue("filterId"), page.Number, page.PerPage)

@@ -11,7 +11,7 @@ import (
 	"mantisbtmodern.local/pilot/internal/identity"
 )
 
-// TestCase d6b41020-720e-4607-822a-1e32fc843799.
+// Regression check (sprint commits c2b74b6/3b1dd80) beside the Epic 967 test TestNativeAPIResponseHeaders.
 func TestNativeMetadataHeadersOnEveryResponse(t *testing.T) {
 	native := New(helperTokens{}, nil, "native.test")
 	native.Handle(http.MethodGet, "/api/v1/no-body", func(w http.ResponseWriter, _ *http.Request, _ identity.Principal) {
@@ -79,7 +79,7 @@ func (s nativeRefusalTokens) Revoke(context.Context, string, string) (identity.T
 	return identity.Token{}, s.revokeError
 }
 
-// TestCase d0c370c9-547f-4163-9d95-18371a204400.
+// Regression check (sprint commits c2b74b6/3b1dd80) beside the Epic 967 test TestNativeAPIErrorEnvelopeCodes.
 func TestNativeTokenRefusalsUseExactEnvelope(t *testing.T) {
 	for _, example := range []struct {
 		name, method, body, code, authenticate, message string

@@ -46,8 +46,8 @@ func assertNativeTLSMetadata(t *testing.T, headers http.Header, body, version st
 	return id
 }
 
-// TestCases bbe85e43-d707-4d9e-9a4b-89df8b4f2877,
-// 48be322f-6c0f-4e5e-acae-cda9242ec492, 006ae025-8b7d-401b-b698-1b95ce4ae4e4.
+// Regression check (sprint commits c2b74b6/3b1dd80) beside the Epic 967 test TestNativeAPIServiceMetadataFlow,
+// TestUsersMeProjection, TestUsersMeDisabledAccount.
 func TestNativeAccountAndMetadataPostgres(t *testing.T) {
 	f := openTokenFixture(t)
 	expires := f.clock.Now().Add(time.Hour)
@@ -82,8 +82,8 @@ func TestNativeAccountAndMetadataPostgres(t *testing.T) {
 	}
 }
 
-// TestCases 69953a52-a7d6-4691-8879-525377329313,
-// 4e54be3b-abf7-402f-98a9-66c3bd162c11, f0c08ca4-b3a1-4418-802f-91133990d3b2.
+// Regression check (sprint commits c2b74b6/3b1dd80) beside the Epic 967 test TestNativeAPIOfflineAndDisabledFlow,
+// TestNativeAPIOfflineRefusesBeforeAuthentication, TestNativeAPIDisabledRefusesAfterAuthentication.
 func TestNativeAvailabilityModesPostgres(t *testing.T) {
 	f := openTokenFixture(t)
 	value, _ := f.seed(t, ownerID, "presenting fixture", []string{p1}, allOperations, nil)

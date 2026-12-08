@@ -180,11 +180,11 @@ func TestNativeIssueReadETagAndUniformNotFound(t *testing.T) {
 	ctx := context.Background()
 
 	const (
-		catP1       = "c2000000-0000-4000-8000-000000000001"
-		issuePub    = "d2000000-0000-4000-8000-000000000001"
-		issuePriv   = "d2000000-0000-4000-8000-000000000002"
-		issueInP3   = "d2000000-0000-4000-8000-000000000003"
-		issueInP2   = "d2000000-0000-4000-8000-000000000004"
+		catP1        = "c2000000-0000-4000-8000-000000000001"
+		issuePub     = "d2000000-0000-4000-8000-000000000001"
+		issuePriv    = "d2000000-0000-4000-8000-000000000002"
+		issueInP3    = "d2000000-0000-4000-8000-000000000003"
+		issueInP2    = "d2000000-0000-4000-8000-000000000004"
 		issueMissing = "d2000000-0000-4000-8000-000000000099"
 	)
 	seedCategory(t, f, p1, catP1, "General", true)

@@ -20,8 +20,8 @@ type capturedServiceMetadata struct {
 	Reason       string  `json:"reason"`
 }
 
-// TestCases bbe85e43-d707-4d9e-9a4b-89df8b4f2877 and
-// 69953a52-a7d6-4691-8879-525377329313. Replay the pinned bearer observations
+// Regression check (sprint commits c2b74b6/3b1dd80) beside the Epic 967 test TestNativeAPIServiceMetadataFlow and
+// TestNativeAPIOfflineAndDisabledFlow. Replay the pinned bearer observations
 // of the legacy own-account route through the ordinary native TLS entry point.
 // Route, response language, browser-session override and identity fields are
 // outside this comparison. Status, cache directive and version are exact.

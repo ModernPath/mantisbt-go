@@ -34,7 +34,7 @@ func nativeHelperRequest(method, target string) *http.Request {
 	return request
 }
 
-// TestCase 302e908d-1fcd-404b-b4ae-075a171145ca.
+// Regression check (sprint commits c2b74b6/3b1dd80) beside the Epic 967 test TestNativeAPIUnknownRouteAndMethod.
 func TestNativeUnknownAndUnsupportedMethodsUseStableCodes(t *testing.T) {
 	server := New(helperTokens{}, nil, "native.test")
 	for _, example := range []struct {
@@ -54,7 +54,7 @@ func TestNativeUnknownAndUnsupportedMethodsUseStableCodes(t *testing.T) {
 	}
 }
 
-// TestCase 302e908d-1fcd-404b-b4ae-075a171145ca.
+// Regression check (sprint commits c2b74b6/3b1dd80) beside the Epic 967 test TestNativeAPIUnknownRouteAndMethod.
 func TestNativeHandleScopesOnlyAtApplicationCall(t *testing.T) {
 	server := New(helperTokens{}, nil, "native.test")
 	handled := 0
@@ -98,7 +98,7 @@ func (s helperScope) Authorize(context.Context, identity.Token, identity.Operati
 	return s.result
 }
 
-// TestCase d0c370c9-547f-4163-9d95-18371a204400.
+// Regression check (sprint commits c2b74b6/3b1dd80) beside the Epic 967 test TestNativeAPIErrorEnvelopeCodes.
 func TestNativeAuthorizeStructuredRefusals(t *testing.T) {
 	for _, example := range []struct {
 		result error
@@ -121,7 +121,7 @@ func TestNativeAuthorizeStructuredRefusals(t *testing.T) {
 	}
 }
 
-// TestCase 4ca4b566-c933-44b3-95af-0331a715c736.
+// Regression check (sprint commits c2b74b6/3b1dd80) beside the Epic 967 test TestParsePage.
 func TestNativeParsePage(t *testing.T) {
 	for _, example := range []struct {
 		query, errorField string
@@ -135,7 +135,7 @@ func TestNativeParsePage(t *testing.T) {
 		{"?per_page=0", "per_page", Page{}},
 		{"?per_page=251", "per_page", Page{}},
 		{"?per_page=abc", "per_page", Page{}},
-		{"?page=9223372036854775807&per_page=250", "page", Page{}},
+		{"?page=9223372036854775807&per_page=250", "", Page{Number: 9223372036854775807, PerPage: 250}}, // SR-393 c:8218a5ee: an integer page >= 1 is valid
 	} {
 		page, err := ParsePage(nativeHelperRequest("GET", "/api/v1/issues"+example.query))
 		var invalid PageError
@@ -153,7 +153,7 @@ func TestNativeParsePage(t *testing.T) {
 	}
 }
 
-// TestCase 43926dc9-149e-4962-9bfa-16619e2a91f5.
+// Regression check (sprint commits c2b74b6/3b1dd80) beside the Epic 967 test TestWritePage.
 func TestNativeWritePagePreservesQueryAndEmptySlice(t *testing.T) {
 	for _, example := range []struct {
 		query, want string

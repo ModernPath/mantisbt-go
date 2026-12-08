@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"math"
 	"net/http"
 	"net/url"
@@ -22,6 +23,7 @@ type PageError struct {
 func (e PageError) Error() string { return "Invalid " + e.Field + "." }
 
 // ParsePage parses the shared native collection pagination parameters.
+// SR-393 c:8218a5ee
 func ParsePage(r *http.Request) (Page, error) {
 	query, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil {
@@ -35,11 +37,20 @@ func ParsePage(r *http.Request) (Page, error) {
 	if err != nil {
 		return Page{}, err
 	}
-	// Keep the contract's offset calculation representable for downstream readers.
-	if number-1 > math.MaxInt/perPage {
-		return Page{}, PageError{Field: "page"}
-	}
+	// SR-393 c:8218a5ee any integer page >= 1 is valid; a page past the end is
+	// an empty page (c:42d792ad), so the offset saturates rather than refusing.
 	return Page{Number: number, PerPage: perPage}, nil
+}
+
+// RefusePage writes the 400 validation_failed refusal naming the invalid page
+// field in fields (SR-393 c:8218a5ee).
+func RefusePage(w http.ResponseWriter, r *http.Request, err error) {
+	var invalid PageError
+	if errors.As(err, &invalid) {
+		WriteError(w, r, http.StatusBadRequest, "validation_failed", "Invalid page request.", []string{invalid.Field})
+		return
+	}
+	WriteError(w, r, http.StatusBadRequest, "validation_failed", "Invalid page request.", nil)
 }
 
 func pageParameter(query url.Values, field string, fallback, limit int) (int, error) {
@@ -72,6 +83,7 @@ type pageResponse struct {
 
 // WritePage writes an ordered page returned by a collection reader. The caller
 // removes its extra fetched row and passes whether that row exists as hasNext.
+// SR-393 c:42d792ad
 func WritePage(w http.ResponseWriter, r *http.Request, items any, page Page, hasNext bool) {
 	collection := reflect.ValueOf(items)
 	if !collection.IsValid() || (collection.Kind() == reflect.Slice && collection.IsNil()) {
