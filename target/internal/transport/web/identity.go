@@ -54,6 +54,7 @@ type Server struct {
 	issueEdit            *issueEditHandler
 	tokens               TokenSettings
 	tags                 TagStore
+	monitors             MonitorStore
 	projectAdmin         projects.GovernanceReader
 	projectMembership    projects.MembershipService
 	projectMetadata      projects.MetadataService
@@ -162,7 +163,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.issueDetail(w, r, rawID)
 		return
 	}
-	if s.handleTagsRoute(w, r) {
+	if s.handleTagsRoute(w, r) || s.handleMonitorRoute(w, r) {
 		return
 	}
 	path := r.URL.EscapedPath()

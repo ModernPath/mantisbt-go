@@ -243,6 +243,7 @@ func main() {
 		native.AttachIssueUpdater(issueReader)
 		native.AttachTags(issueReader)
 		handler.AttachTags(issueReader)
+		handler.AttachMonitors(issueReader)
 		native.AttachFilters(app.NewIntegrationSearch(queuestore.NewIntegrationSearch(pool, queueAccess, provider), app.IssueProfiles{Identity: sessions}))
 		compatAdapter = compat.New(tokens, app.TokenScope{Projects: reader}, issueReader, issuesReporting, queue, *authority, compat.Config{WriteFence: writeFence, CohortGate: cohortCfg.Allows}, time.Now)
 	}
