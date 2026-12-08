@@ -18,6 +18,7 @@ import (
 func TestIssueResolvePostgresExplicitHandler(t *testing.T) {
 	db, active := noteFixture(t)
 	grantStatusConcurrencyWrites(t, db)
+	db.exec(t, `UPDATE project_members SET role_level=70 WHERE project_id=$1 AND actor_id=$2`, pilotProject, firstActor)
 	db.exec(t, `INSERT INTO project_members (project_id,actor_id,role_level) VALUES ($1,$2,NULL)`, pilotProject, secondActor)
 	db.exec(t, `INSERT INTO project_actor_roles(actor_id,role_level) VALUES ($1,55)`, secondActor)
 	profiles := app.IssueProfiles{Identity: db.server.sessions}
@@ -129,6 +130,7 @@ func TestIssueResolvePostgresExplicitHandler(t *testing.T) {
 func TestIssueResolveClosePostgresWithoutRequiredFieldProvider(t *testing.T) {
 	db, active := noteFixture(t)
 	grantStatusConcurrencyWrites(t, db)
+	db.exec(t, `UPDATE project_members SET role_level=70 WHERE project_id=$1 AND actor_id=$2`, pilotProject, firstActor)
 	resolved := workspaceFixtureID(802)
 	db.exec(t, `UPDATE issues SET status='resolved',legacy_status=80,resolution='fixed',legacy_resolution=20 WHERE id=$1`, resolved)
 	reader := issuepostgres.NewIssueReader(db.pool, projectpostgres.New(db.pool), app.IssueProfiles{Identity: db.server.sessions})
@@ -197,5 +199,51 @@ func TestIssueResolvePostgresRollsBackAuditAndEventFailuresThroughHTTPS(t *testi
 				t.Fatalf("resolve failure on %s did not roll back atomically", table)
 			}
 		})
+	}
+}
+
+func TestIssueInspectorResolveAndCloseHTML(t *testing.T) {
+	db, active := noteFixture(t)
+	grantStatusConcurrencyWrites(t, db)
+	db.exec(t, `UPDATE project_members SET role_level=70 WHERE project_id=$1 AND actor_id=$2`, pilotProject, firstActor)
+	profiles := app.IssueProfiles{Identity: db.server.sessions}
+	reader := issuepostgres.NewIssueReader(db.pool, statusProjectionFieldFixture{projectpostgres.New(db.pool)}, profiles)
+	db.server.AttachIssueRead(issues.NewReading(reader))
+	if err := db.server.AttachIssueLifecycle(reader); err != nil {
+		t.Fatal(err)
+	}
+	send := issueLifecycleHTTPS(t, db.server)
+
+	// 1. Inspector renders Resolve option before resolve.
+	insp1 := visit(db.server, http.MethodGet, workspacePath+"?project="+pilotProject+"&issue="+active, "", db.session, nil)
+	if insp1.Code != http.StatusOK || !strings.Contains(insp1.Body.String(), `data-action="resolve"`) {
+		s := insp1.Body.String()
+		i := strings.Index(s, "issue-lifecycle-form")
+		if i < 0 { i = 0 }
+		end := i + 500
+		if end > len(s) { end = len(s) }
+		t.Fatalf("expected Resolve option in Inspector (code=%d): %s", insp1.Code, s[i:end])
+	}
+
+	// 2. Resolve via HTTPS -> Inspector now renders #issue-close-form.
+	h1 := http.Header{"Origin": {testOrigin}, "Content-Type": {"application/json"},
+		issueLifecycleProofHeader: {db.server.issueLifecycle.proof(firstActor, db.session, active, 1)}}
+	if code, _, body := send(http.MethodPatch, issueDetailPath+active+"/status", db.session, `{"action":"resolve","revision":1,"status":80,"resolution":20}`, h1); code != http.StatusOK {
+		t.Fatalf("resolve HTTP %d %q", code, body)
+	}
+	insp2 := visit(db.server, http.MethodGet, workspacePath+"?project="+pilotProject+"&issue="+active, "", db.session, nil)
+	if insp2.Code != http.StatusOK || !strings.Contains(insp2.Body.String(), `id="issue-close-form"`) {
+		t.Fatalf("expected #issue-close-form in Inspector after resolve")
+	}
+
+	// 3. Close via HTTPS -> Inspector omits #issue-close-form on reload.
+	h2 := http.Header{"Origin": {testOrigin}, "Content-Type": {"application/json"},
+		issueLifecycleProofHeader: {db.server.issueLifecycle.proof(firstActor, db.session, active, 2)}}
+	if code, _, body := send(http.MethodPatch, issueDetailPath+active+"/status", db.session, `{"action":"close","revision":2}`, h2); code != http.StatusOK {
+		t.Fatalf("close HTTP %d %q", code, body)
+	}
+	insp3 := visit(db.server, http.MethodGet, workspacePath+"?project="+pilotProject+"&issue="+active, "", db.session, nil)
+	if insp3.Code != http.StatusOK || strings.Contains(insp3.Body.String(), `id="issue-close-form"`) || !strings.Contains(insp3.Body.String(), `data-issue-status="closed"`) {
+		t.Fatalf("expected closed status and no #issue-close-form after close")
 	}
 }

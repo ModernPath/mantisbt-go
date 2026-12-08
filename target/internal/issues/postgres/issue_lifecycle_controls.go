@@ -33,15 +33,18 @@ func issueLifecycleControls(policy projects.IssueWritePolicy, actor string, stat
 		}
 	}
 	for _, action := range []struct {
-		kind  issues.LifecycleAction
-		label string
+		kind       issues.LifecycleAction
+		label      string
+		status     *int
+		resolution *int
+		check      issues.LifecycleChecks
 	}{
-		{issues.ResolveIssue, "Resolve issue"},
-		{issues.CloseIssue, "Close issue"},
-		{issues.ReopenIssue, "Reopen issue"},
+		{issues.ResolveIssue, "Resolve issue", &resolvedPolicy.ResolvedStatus, &resolvedPolicy.FixedResolution, issues.LifecycleChecks{RequiredFields: issues.LifecycleAllowed, Dependencies: issues.LifecycleAllowed}},
+		{issues.CloseIssue, "Close issue", nil, nil, issues.LifecycleChecks{RequiredFields: issues.LifecycleAllowed, Dependencies: issues.LifecycleAllowed}},
+		{issues.ReopenIssue, "Reopen issue", nil, nil, issues.LifecycleChecks{}},
 	} {
-		request := issues.LifecycleRequest{Action: action.kind}
-		if result, err := issues.DecideIssueTransition(resolvedPolicy, current, request, issues.LifecycleChecks{}); err == nil && result.Changed {
+		request := issues.LifecycleRequest{Action: action.kind, Status: action.status, Resolution: action.resolution}
+		if result, err := issues.DecideIssueTransition(resolvedPolicy, current, request, action.check); err == nil && result.Changed {
 			controls.Options = append(controls.Options, issues.LifecycleOption{Action: request.Action, Status: result.Status, Label: action.label})
 		}
 	}
