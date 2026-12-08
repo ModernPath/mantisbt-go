@@ -70,6 +70,7 @@ type LifecycleRequest struct {
 	Action             LifecycleAction
 	Status, Resolution *int
 	Handler            *string
+	Fields             map[string]string
 }
 
 // ValidResolveHandler checks the explicit opaque actor identifier. An omitted

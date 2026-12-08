@@ -98,6 +98,15 @@ func (r *IssueReader) changeIssueLifecycle(ctx context.Context, actor string, dr
 	if needsFields && errors.Is(err, issues.ErrLifecycleFields) {
 		// Reaching the fields check means classification, action authorization,
 		// resolution, and the explicit-handler guard have already passed.
+		if len(draft.Request.Fields) > 0 {
+			if saver, ok := r.lifecycleFields.(interface {
+				SaveIssueLifecycleFieldValues(ctx context.Context, tx pgx.Tx, actor, projectID, issueID string, values map[string]string) error
+			}); ok {
+				if saveErr := saver.SaveIssueLifecycleFieldValues(ctx, tx, actor, state.projectID, state.issueID, draft.Request.Fields); saveErr != nil {
+					return result, issues.ErrLifecycleFields
+				}
+			}
+		}
 		dependencies, fieldErr := r.checkGuardedLifecycleFields(ctx, tx, actor, state, children, policies, fieldAction, draft.Revision)
 		if fieldErr != nil {
 			return result, fieldErr

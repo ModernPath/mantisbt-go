@@ -187,6 +187,12 @@ func decodeIssueLifecycle(body []byte, issueID string) (issues.IssueLifecycleDra
 				resolution := int(code)
 				draft.Request.Resolution = &resolution
 			}
+		case "fields":
+			var fields map[string]string
+			if json.Unmarshal(value, &fields) != nil || len(fields) > 64 {
+				return issues.IssueLifecycleDraft{}, invalid
+			}
+			draft.Request.Fields = fields
 		default:
 			return issues.IssueLifecycleDraft{}, invalid
 		}

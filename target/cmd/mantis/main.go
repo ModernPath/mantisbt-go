@@ -2,7 +2,11 @@ package main
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
 	"crypto/tls"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -247,8 +251,16 @@ func main() {
 			log.Fatal(err)
 		}
 		handler.AttachMonitors(issueReader)
+		var monitorProofKey [32]byte
+		_, _ = rand.Read(monitorProofKey[:])
+		handler.AttachMonitorProof(func(actor, session, verb, issueID, target string) string {
+			mac := hmac.New(sha256.New, monitorProofKey[:])
+			mac.Write([]byte(actor + "|" + session + "|" + verb + "|" + issueID + "|" + target))
+			return hex.EncodeToString(mac.Sum(nil))
+		})
 		handler.AttachRevisions(issueReader)
 		handler.AttachReminders(issueReader)
+		handler.AttachMailQueue(operations.NewMailQueueService(pool, nil))
 		native.AttachFilters(app.NewIntegrationSearch(queuestore.NewIntegrationSearch(pool, queueAccess, provider), app.IssueProfiles{Identity: sessions}))
 		compatAdapter = compat.New(tokens, app.TokenScope{Projects: reader}, issueReader, issuesReporting, queue, *authority, compat.Config{WriteFence: writeFence, CohortGate: cohortCfg.Allows}, time.Now)
 	}
