@@ -87,6 +87,12 @@ func (r *IssueReader) lockIssueWrite(ctx context.Context, tx pgx.Tx, actor, issu
 }
 
 func (r *IssueReader) EditIssue(ctx context.Context, actor string, draft issues.IssueEditDraft) (issues.IssueEditResult, error) {
+	return r.EditIssueConditional(ctx, actor, draft, nil)
+}
+
+// EditIssueConditional serializes an optional precheck against the locked issue row
+// before applying the update in the same transaction (Epic 942 N4).
+func (r *IssueReader) EditIssueConditional(ctx context.Context, actor string, draft issues.IssueEditDraft, precheck func(issues.Details) error) (issues.IssueEditResult, error) {
 	if actor == "" {
 		return issues.IssueEditResult{}, issues.ErrIssueUnavailable
 	}
@@ -94,7 +100,7 @@ func (r *IssueReader) EditIssue(ctx context.Context, actor string, draft issues.
 		return issues.IssueEditResult{}, err
 	}
 	for range 2 {
-		result, err := r.editIssue(ctx, actor, draft)
+		result, err := r.editIssue(ctx, actor, draft, precheck)
 		if !errors.Is(err, errIssueWriteProjectChanged) {
 			return result, err
 		}
@@ -102,7 +108,7 @@ func (r *IssueReader) EditIssue(ctx context.Context, actor string, draft issues.
 	return issues.IssueEditResult{}, issues.ErrIssueEditStale
 }
 
-func (r *IssueReader) editIssue(ctx context.Context, actor string, draft issues.IssueEditDraft) (issues.IssueEditResult, error) {
+func (r *IssueReader) editIssue(ctx context.Context, actor string, draft issues.IssueEditDraft, precheck func(issues.Details) error) (issues.IssueEditResult, error) {
 	var result issues.IssueEditResult
 	policies, ok := r.projects.(projects.IssueWritePolicies)
 	if !ok {
@@ -117,6 +123,15 @@ func (r *IssueReader) editIssue(ctx context.Context, actor string, draft issues.
 	state, err := r.lockIssueWrite(ctx, tx, actor, draft.IssueID, handler)
 	if err != nil {
 		return result, err
+	}
+	if precheck != nil {
+		current, readErr := r.ReadDetails(ctx, tx, actor, "", draft.IssueID)
+		if readErr != nil {
+			return result, readErr
+		}
+		if err := precheck(current); err != nil {
+			return result, err
+		}
 	}
 	policy, err := policies.IssueWritePolicy(ctx, tx, state.projectID)
 	if errors.Is(err, projects.ErrInvalidIssueWritePolicy) {

@@ -135,12 +135,44 @@ func TestNativeIssueConditionalPatchN1ToN4(t *testing.T) {
 	if wNoPre.Code != http.StatusOK {
 		t.Fatalf("PATCH without If-Match: got %d (%s)", wNoPre.Code, wNoPre.Body.String())
 	}
+	etag3 := wNoPre.Header().Get("ETag")
 
-	// N4: Former ETag (etag2) is now stale -> 412 with current ETag; forced history failure rolls back atomically.
-	wStale2 := httptest.NewRecorder()
-	f.handler.ServeHTTP(wStale2, nativeIssueReq(http.MethodPatch, "/api/v1/issues/"+issueID, tok, `{"summary":"Race"}`, http.Header{"If-Match": {etag2}}))
-	if wStale2.Code != http.StatusPreconditionFailed || wStale2.Header().Get("ETag") != wNoPre.Header().Get("ETag") {
-		t.Fatalf("stale etag2 after concurrent update: got %d etag=%q", wStale2.Code, wStale2.Header().Get("ETag"))
+	// N3: Read-only token (no issue-report scope) -> 403 insufficient_scope with no ETag.
+	tokReadOnly := issueTestToken(t, f, ownerID, []string{projID}, []string{"issue-read"})
+	wScope := httptest.NewRecorder()
+	f.handler.ServeHTTP(wScope, nativeIssueReq(http.MethodPatch, "/api/v1/issues/"+issueID, tokReadOnly, `{"summary":"Denied"}`, http.Header{"If-Match": {etag3}}))
+	if wScope.Code != http.StatusForbidden || wScope.Header().Get("ETag") != "" {
+		t.Fatalf("read-only scope PATCH: got %d etag=%q, want 403 empty etag", wScope.Code, wScope.Header().Get("ETag"))
+	}
+
+	// N4: Interleaved represented non-edit change (e.g. history event without advancing write_revision) invalidates etag3 -> 412 with fresh ETag.
+	f.exec(t, `INSERT INTO issue_history (issue_id, actor_id, event_type) VALUES ($1::uuid, $2, 'note_added')`, issueID, ownerID)
+	wNonEdit := httptest.NewRecorder()
+	f.handler.ServeHTTP(wNonEdit, nativeIssueReq(http.MethodPatch, "/api/v1/issues/"+issueID, tok, `{"summary":"AfterNonEdit"}`, http.Header{"If-Match": {etag3}}))
+	if wNonEdit.Code != http.StatusPreconditionFailed || wNonEdit.Header().Get("ETag") == "" || wNonEdit.Header().Get("ETag") == etag3 {
+		t.Fatalf("interleaved non-edit change: got %d etag=%q (old=%q)", wNonEdit.Code, wNonEdit.Header().Get("ETag"), etag3)
+	}
+	etag4 := wNonEdit.Header().Get("ETag")
+
+	// N4: Concurrent PATCH serialization — first commit succeeds (200), second with former ETag gets 412 with fresh ETag.
+	wWinner := httptest.NewRecorder()
+	f.handler.ServeHTTP(wWinner, nativeIssueReq(http.MethodPatch, "/api/v1/issues/"+issueID, tok, `{"summary":"Winner"}`, http.Header{"If-Match": {etag4}}))
+	if wWinner.Code != http.StatusOK {
+		t.Fatalf("winner PATCH: got %d (%s)", wWinner.Code, wWinner.Body.String())
+	}
+	wLoser := httptest.NewRecorder()
+	f.handler.ServeHTTP(wLoser, nativeIssueReq(http.MethodPatch, "/api/v1/issues/"+issueID, tok, `{"summary":"Loser"}`, http.Header{"If-Match": {etag4}}))
+	if wLoser.Code != http.StatusPreconditionFailed || wLoser.Header().Get("ETag") != wWinner.Header().Get("ETag") {
+		t.Fatalf("loser PATCH: got %d etag=%q, want 412 etag=%q", wLoser.Code, wLoser.Header().Get("ETag"), wWinner.Header().Get("ETag"))
+	}
+
+	// N4: Revoked token -> 401 with no ETag.
+	tokRevoked := issueTestToken(t, f, ownerID, []string{projID}, []string{"issue-read", "issue-report"})
+	f.exec(t, `DELETE FROM api_tokens WHERE owner_id=$1 AND id <> (SELECT id FROM api_tokens WHERE owner_id=$1 ORDER BY created_at ASC LIMIT 1)`, ownerID)
+	wRevoked := httptest.NewRecorder()
+	f.handler.ServeHTTP(wRevoked, nativeIssueReq(http.MethodPatch, "/api/v1/issues/"+issueID, tokRevoked, `{"summary":"Revoked"}`, http.Header{"If-Match": {wWinner.Header().Get("ETag")}}))
+	if wRevoked.Code != http.StatusUnauthorized || wRevoked.Header().Get("ETag") != "" {
+		t.Fatalf("revoked token PATCH: got %d etag=%q, want 401 empty etag", wRevoked.Code, wRevoked.Header().Get("ETag"))
 	}
 
 	f.exec(t, `CREATE OR REPLACE FUNCTION fail_native_history() RETURNS trigger AS $$
@@ -149,13 +181,13 @@ func TestNativeIssueConditionalPatchN1ToN4(t *testing.T) {
 		CREATE TRIGGER fail_native_history_trig BEFORE INSERT ON issue_history
 		FOR EACH ROW EXECUTE FUNCTION fail_native_history()`)
 	wFail := httptest.NewRecorder()
-	f.handler.ServeHTTP(wFail, nativeIssueReq(http.MethodPatch, "/api/v1/issues/"+issueID, tok, `{"summary":"RolledBack"}`, http.Header{"If-Match": {wNoPre.Header().Get("ETag")}}))
+	f.handler.ServeHTTP(wFail, nativeIssueReq(http.MethodPatch, "/api/v1/issues/"+issueID, tok, `{"summary":"RolledBack"}`, http.Header{"If-Match": {wWinner.Header().Get("ETag")}}))
 	if wFail.Code != http.StatusServiceUnavailable {
 		t.Fatalf("history failure status: got %d, want 503 (%s)", wFail.Code, wFail.Body.String())
 	}
 	var summary string
-	if err := f.admin.QueryRow(context.Background(), `SELECT summary FROM issues WHERE id=$1::uuid`, issueID).Scan(&summary); err != nil || summary != "UpdatedAgain" {
-		t.Fatalf("expected rollback to UpdatedAgain, got %q err=%v", summary, err)
+	if err := f.admin.QueryRow(context.Background(), `SELECT summary FROM issues WHERE id=$1::uuid`, issueID).Scan(&summary); err != nil || summary != "Winner" {
+		t.Fatalf("expected rollback to Winner, got %q err=%v", summary, err)
 	}
 	_ = issues.Details{}
 }

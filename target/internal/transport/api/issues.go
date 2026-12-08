@@ -26,7 +26,7 @@ type IssueReader interface {
 
 type IssueUpdater interface {
 	ReadIssue(ctx context.Context, actor, issueID string) (issues.Details, error)
-	EditIssue(ctx context.Context, actor string, draft issues.IssueEditDraft) (issues.IssueEditResult, error)
+	EditIssueConditional(ctx context.Context, actor string, draft issues.IssueEditDraft, precheck func(issues.Details) error) (issues.IssueEditResult, error)
 }
 
 // AttachIssues registers the native issue creation and read routes (Epic 966).
@@ -272,6 +272,9 @@ func (s *Server) updateIssue(w http.ResponseWriter, r *http.Request, principal i
 	if !s.Authorize(r.Context(), w, principal, identity.OperationIssueRead, details.Project.ID) {
 		return
 	}
+	if !s.Authorize(r.Context(), w, principal, identity.OperationIssueReport, details.Project.ID) {
+		return
+	}
 	_, _, etag, err := issueRepresentation(details)
 	if err != nil {
 		WriteError(w, r, http.StatusServiceUnavailable, "unavailable", "Service unavailable.", nil)
@@ -279,7 +282,8 @@ func (s *Server) updateIssue(w http.ResponseWriter, r *http.Request, principal i
 	}
 
 	// Epic 942 N2: compare supplied If-Match literally before parsing JSON.
-	if ifMatch := r.Header.Values("If-Match"); len(ifMatch) > 0 {
+	ifMatch := r.Header.Values("If-Match")
+	if len(ifMatch) > 0 {
 		if len(ifMatch) != 1 || ifMatch[0] != etag {
 			w.Header().Set("ETag", etag)
 			WriteError(w, r, http.StatusPreconditionFailed, "conflict", "Precondition failed.", nil)
@@ -338,8 +342,36 @@ func (s *Server) updateIssue(w http.ResponseWriter, r *http.Request, principal i
 		return
 	}
 
-	if _, err := updating.EditIssue(r.Context(), principal.Token.OwnerID, draft); err != nil {
+	rawToken, _ := bearer(r)
+	var errTokenRevoked = errors.New("token revoked")
+	precheck := func(current issues.Details) error {
+		if rawToken != "" && s.tokens != nil {
+			fresh, authErr := s.tokens.Authenticate(r.Context(), rawToken)
+			if authErr != nil {
+				return errTokenRevoked
+			}
+			if s.scope.Authorize(r.Context(), fresh.Token, identity.OperationIssueRead, current.Project.ID) != nil ||
+				s.scope.Authorize(r.Context(), fresh.Token, identity.OperationIssueReport, current.Project.ID) != nil {
+				return issues.ErrIssueEditForbidden
+			}
+		}
+		if len(ifMatch) == 1 {
+			_, _, curETag, mErr := issueRepresentation(current)
+			if mErr != nil {
+				return mErr
+			}
+			if curETag != ifMatch[0] {
+				return issues.ErrIssueEditStale
+			}
+		}
+		return nil
+	}
+
+	if _, err := updating.EditIssueConditional(r.Context(), principal.Token.OwnerID, draft, precheck); err != nil {
 		switch {
+		case errors.Is(err, errTokenRevoked):
+			w.Header().Set("WWW-Authenticate", "Bearer")
+			WriteError(w, r, http.StatusUnauthorized, "unauthenticated", "Authentication required.", nil)
 		case errors.Is(err, issues.ErrIssueUnavailable):
 			WriteError(w, r, http.StatusNotFound, "not_found", "Issue not found.", nil)
 		case errors.Is(err, issues.ErrIssueEditStale):
