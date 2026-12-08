@@ -22,7 +22,7 @@ import (
 //go:embed workspace.html
 var workspaceHTML string
 
-var workspaceTemplate = template.Must(template.New("workspace").Parse(workspaceHTML + protectedHistory + issueEditScript + issueLifecycleScript + issueRelationshipScript + issueDuplicateScript + `{{template "attachment-picker-script" .}}</body></html>` + noteComposer + attachmentPickerTemplate))
+var workspaceTemplate = template.Must(template.New("workspace").Parse(workspaceHTML + protectedHistory + issueEditScript + issueLifecycleScript + issueRelationshipScript + issueDuplicateScript + issueMoveScript + `{{template "attachment-picker-script" .}}</body></html>` + noteComposer + attachmentPickerTemplate))
 
 type WorkspaceFilterParser interface {
 	Parse(context.Context, map[string][]string, *reporting.Request) error
@@ -170,13 +170,33 @@ func (s *Server) workspace(w http.ResponseWriter, r *http.Request) {
 			Path:     issueDuplicatePath(view.Details.ID),
 		}
 	}
+	var move *issueMoveView
+	if s.issueMove != nil && s.projects != nil && view.Details != nil && view.Details.WriteRevision > 0 {
+		if listed, listErr := s.projects.List(r.Context(), actorID); listErr == nil {
+			var dests []projects.Project
+			for _, p := range listed {
+				if p.ID != view.Details.Project.ID {
+					dests = append(dests, p)
+				}
+			}
+			if len(dests) > 0 {
+				move = &issueMoveView{
+					Revision:     view.Details.WriteRevision,
+					Proof:        s.issueMove.proof(actorID, token, view.Details.ID, view.Details.WriteRevision),
+					Path:         "/workspace/api/issues/" + view.Details.ID + "/move",
+					Destinations: dests,
+				}
+			}
+		}
+	}
 	page := struct {
 		workspaceView
 		IssueEdit      *issueEditView
 		IssueLifecycle *issueLifecycleView
 		Relationships  *relationshipInspectorView
 		Duplicate      *issueDuplicateView
-	}{view, controls, lifecycle, relationships, duplicate}
+		Move           *issueMoveView
+	}{view, controls, lifecycle, relationships, duplicate, move}
 	var body bytes.Buffer
 	if navErr != nil || workspaceTemplate.Execute(&body, page) != nil {
 		queueFailure(w, errors.New("workspace presentation unavailable"))

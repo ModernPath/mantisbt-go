@@ -148,6 +148,21 @@
 <a href="#issue-inspector" data-reload-duplicate hidden>Reload issue</a>
 </form>
 {{end}}
+{{with .Move}}
+<h3>Move issue</h3>
+<form id="issue-move-form" method="post" action="{{.Path}}" data-revision="{{.Revision}}" data-proof="{{.Proof}}">
+<label for="issue-move-destination">Destination project</label>
+<select id="issue-move-destination" name="destination_project_id" required aria-describedby="issue-move-error">
+<option value="">Choose a destination</option>
+{{range .Destinations}}<option value="{{.ID}}">{{.Name}}</option>{{end}}
+</select>
+<label for="issue-move-note">Move note (optional)</label>
+<textarea id="issue-move-note" name="note" rows="2"></textarea>
+<button type="submit" disabled>Move issue</button>
+<p id="issue-move-error" role="alert"></p>
+<a href="#issue-inspector" data-reload-move hidden>Reload issue</a>
+</form>
+{{end}}
 {{with .Relationships}}
 <section aria-labelledby="relationships-heading" data-issue-relationships>
   <h3 id="relationships-heading">Relationships</h3>

@@ -143,7 +143,7 @@ func main() {
 		handler.AttachProjectMetadata(projectstore.NewMetadata(pool))
 		handler.AttachWorkflowAdmin(reportstore.NewWorkflow(pool))
 		handler.AttachReportOptions(reader)
-		issueReader := reportstore.NewIssueReader(pool, reader, app.IssueProfiles{Identity: sessions})
+		issueReader := reportstore.NewIssueReader(pool, app.IssueMovePolicies{Reader: reader}, app.IssueProfiles{Identity: sessions})
 		handler.AttachIssueRead(issues.NewReading(issueReader))
 		if err := handler.AttachIssueEditing(issueReader); err != nil {
 			log.Fatal("could not initialize issue editing")
