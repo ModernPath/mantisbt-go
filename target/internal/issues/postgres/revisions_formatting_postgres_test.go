@@ -1,0 +1,121 @@
+package postgres
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+
+	"mantisbtmodern.local/pilot/internal/issues"
+	projectstore "mantisbtmodern.local/pilot/internal/projects/postgres"
+)
+
+func TestIssueRevisionsAndFormattingPostgres(t *testing.T) {
+	pool := dependencyTestPool(t)
+	ctx := context.Background()
+
+	const (
+		projID  = "94700000-0000-4000-8000-000000000001"
+		catID   = "94700000-0000-4000-8000-000000000002"
+		issID   = "94700000-0000-4000-8000-000000000003"
+		notePub = "94700000-0000-4000-8000-000000000004"
+		notePrv = "94700000-0000-4000-8000-000000000005"
+	)
+
+	for _, stmt := range []string{
+		`INSERT INTO projects (id, name, enabled, is_public) VALUES ('` + projID + `', 'Proj947', true, true)`,
+		`INSERT INTO project_categories (id, project_id, name, enabled) VALUES ('` + catID + `', '` + projID + `', 'C1', true)`,
+		`INSERT INTO project_members (project_id, actor_id, role_level) VALUES ('` + projID + `', 'alice', 25), ('` + projID + `', 'bob', 55), ('` + projID + `', 'carol', 25)`,
+		`INSERT INTO project_formatting_policies (project_id, format_profile, markdown_enabled, autolink_urls, autolink_issues, revision_view_threshold) VALUES ('` + projID + `', 'markdown', true, true, true, 55)`,
+		`INSERT INTO issues (id, project_id, category_id, reporter_id, summary, description, steps, additional_information, status, resolution, visibility) VALUES
+			('` + issID + `', '` + projID + `', '` + catID + `', 'alice', 'Iss947', 'desc-54', '', '', 'new', 'open', 'public')`,
+		`INSERT INTO issue_notes (id, issue_id, author_id, note, visibility) VALUES
+			('` + notePub + `', '` + issID + `', 'alice', 'note-54', 'public'),
+			('` + notePrv + `', '` + issID + `', 'bob', 'priv-note', 'private')`,
+	} {
+		if _, err := pool.Exec(ctx, stmt); err != nil {
+			t.Fatalf("seed 947: %v", err)
+		}
+	}
+
+	// Seed 54 versions for description (v1 original by alice, v2..v54 edits by bob).
+	var changeID string
+	if err := pool.QueryRow(ctx, `INSERT INTO issue_changes (issue_id, revision, actor_id, occurred_at) VALUES ($1::uuid, 2, 'bob', current_timestamp) RETURNING id::text`, issID).Scan(&changeID); err != nil {
+		t.Fatalf("seed change: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO issue_field_revisions (issue_id, field_key, version, change_id, body, actor_id, occurred_at, provenance) VALUES ($1::uuid, 'description', 1, $2::uuid, 'desc-1', 'alice', current_timestamp, 'original')`, issID, changeID); err != nil {
+		t.Fatalf("seed v1: %v", err)
+	}
+	for v := 2; v <= 54; v++ {
+		if _, err := pool.Exec(ctx, `INSERT INTO issue_field_revisions (issue_id, field_key, version, change_id, body, actor_id, occurred_at, provenance) VALUES ($1::uuid, 'description', $2, $3::uuid, $4, 'bob', current_timestamp, 'edit')`,
+			issID, v, changeID, fmt.Sprintf("desc-%d", v)); err != nil {
+			t.Fatalf("seed v%d: %v", v, err)
+		}
+		if _, err := pool.Exec(ctx, `INSERT INTO issue_note_revisions (issue_id, note_id, version, actor_id, previous_body, body, created_at) VALUES ($1::uuid, $2::uuid, $3, 'bob', $4, $5, current_timestamp)`,
+			issID, notePub, v, fmt.Sprintf("note-%d", v-1), fmt.Sprintf("note-%d", v)); err != nil {
+			t.Fatalf("seed note v%d: %v", v, err)
+		}
+	}
+
+	reader := NewIssueReader(pool, projectstore.New(pool), tagTestProfiles{"alice": "alice", "bob": "bob", "carol": "carol"})
+
+	// 1. Authorization: carol (reporter, non-author) is blocked by revision_view_threshold=55.
+	if _, err := reader.ListIssueFieldRevisions(ctx, "carol", issID, "description", 0, 25); !errors.Is(err, issues.ErrRevisionForbidden) {
+		t.Fatalf("expected ErrRevisionForbidden for carol, got %v", err)
+	}
+	// Reporter alice can still view revisions of her own issue.
+	p1, err := reader.ListIssueFieldRevisions(ctx, "alice", issID, "description", 0, 50) // clamped to 25
+	if err != nil || len(p1) != 25 || p1[0].Version != 54 || p1[24].Version != 30 {
+		t.Fatalf("page1 field revisions len=%d err=%v", len(p1), err)
+	}
+	p2, err := reader.ListIssueFieldRevisions(ctx, "bob", issID, "description", p1[len(p1)-1].Version, 25)
+	if err != nil || len(p2) != 25 || p2[0].Version != 29 || p2[24].Version != 5 {
+		t.Fatalf("page2 field revisions len=%d err=%v", len(p2), err)
+	}
+	p3, err := reader.ListIssueFieldRevisions(ctx, "bob", issID, "description", p2[len(p2)-1].Version, 25)
+	if err != nil || len(p3) != 4 || p3[3].Version != 1 || *p3[3].ActorID != "alice" || p3[3].Provenance != "original" {
+		t.Fatalf("page3 field revisions = %+v, err=%v", p3, err)
+	}
+
+	// 2. Note revisions keyset pagination & private note visibility.
+	np1, err := reader.ListNoteRevisions(ctx, "bob", issID, notePub, 0, 25)
+	if err != nil || len(np1) != 25 || np1[0].Version != 54 {
+		t.Fatalf("note page1 len=%d err=%v", len(np1), err)
+	}
+	np2, err := reader.ListNoteRevisions(ctx, "bob", issID, notePub, np1[len(np1)-1].Version, 25)
+	if err != nil || len(np2) != 25 || np2[0].Version != 29 {
+		t.Fatalf("note page2 len=%d err=%v", len(np2), err)
+	}
+	np3, err := reader.ListNoteRevisions(ctx, "bob", issID, notePub, np2[len(np2)-1].Version, 25)
+	if err != nil || len(np3) != 3 || np3[2].Version != 2 || np3[2].PreviousBody != "note-1" {
+		t.Fatalf("note page3 = %+v, err=%v", np3, err)
+	}
+	if _, err := reader.ListNoteRevisions(ctx, "alice", issID, notePrv, 0, 25); !errors.Is(err, issues.ErrIssueUnavailable) {
+		t.Fatalf("expected ErrIssueUnavailable for private note, got %v", err)
+	}
+
+	// 3. Formatting: 8 combinations + XSS & hidden issue safety.
+	canRead := func(id int) bool { return id == 42 }
+	sample := "# Title\n<script>alert(1)</script> [bad](javascript:alert(1)) https://example.com #42 #99"
+	for _, md := range []bool{false, true} {
+		for _, urls := range []bool{false, true} {
+			for _, iss := range []bool{false, true} {
+				prof := issues.FormattingProfile{MarkdownEnabled: md, AutolinkURLs: urls, AutolinkIssues: iss}
+				out := issues.RenderIssueText(sample, prof, canRead)
+				if strings.Contains(out, "<script>") || strings.Contains(out, `href="javascript:`) {
+					t.Fatalf("unsafe HTML leaked for (%v,%v,%v): %s", md, urls, iss, out)
+				}
+				if strings.Contains(out, `<a href="/workspace/issues/99">`) {
+					t.Fatalf("unauthorized #99 linked: %s", out)
+				}
+				if iss && !strings.Contains(out, `<a href="/workspace/issues/42">#42</a>`) {
+					t.Fatalf("authorized #42 not linked: %s", out)
+				}
+				if md && !strings.Contains(out, "<h1>Title</h1>") {
+					t.Fatalf("markdown heading missing: %s", out)
+				}
+			}
+		}
+	}
+}
