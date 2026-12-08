@@ -57,6 +57,14 @@ func main() {
 		// Epic 980: retired-feature archive export and verify.
 		os.Exit(runArchive(os.Args[1:], os.Stdout))
 	}
+	if len(os.Args) > 1 && os.Args[1] == "cutover" {
+		// Epic 978: pilot cutover readiness gate.
+		os.Exit(runCutover(os.Args[1:], os.Getenv, os.Stdout))
+	}
+	if len(os.Args) > 1 && os.Args[1] == "rollback" {
+		// Epic 979: rollback inventory drill.
+		os.Exit(runRollback(os.Args[1:], os.Getenv, os.Stdout))
+	}
 	if len(os.Args) > 1 && os.Args[1] == "migrate" {
 		if len(os.Args) != 3 {
 			log.Fatal("usage: mantis migrate plan|apply")
@@ -89,16 +97,28 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	writeFence := operations.WriteFenceEnabled(os.Getenv)
+	cohortCfg, err := operations.ParseCohortConfig(os.Getenv)
+	if err != nil {
+		log.Fatal(err)
+	}
 	handler := web.New(sessions, *authority, origin)
+	handler.AttachMutationGates(writeFence, cohortCfg.Allows)
 	nativeOptions := api.Options{
-		Offline:  os.Getenv("MANTIS_PILOT_OFFLINE") == "1",
-		Disabled: os.Getenv("MANTIS_PILOT_API_ENABLED") == "0",
-		Version:  version,
-		Profiles: sessions,
+		Offline:    os.Getenv("MANTIS_PILOT_OFFLINE") == "1",
+		Disabled:   os.Getenv("MANTIS_PILOT_API_ENABLED") == "0",
+		Version:    version,
+		Profiles:   sessions,
+		WriteFence: writeFence,
+		CohortGate: cohortCfg.Allows,
 	}
 	native := api.New(nil, nil, *authority, nativeOptions)
 	var compatAdapter *compat.Server
-	if databaseURL := os.Getenv("MANTIS_PILOT_DATABASE_URL"); databaseURL != "" {
+	databaseURL := os.Getenv("MANTIS_PILOT_DATABASE_URL")
+	if cohortCfg.Mode == operations.CohortExpanded && databaseURL == "" {
+		log.Fatal("expanded cohort mode requires MANTIS_PILOT_DATABASE_URL")
+	}
+	if databaseURL != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		pool, err := openReadyDatabase(ctx, databaseURL, os.Getenv("MANTIS_APPLICATION_SCHEMA"))
 		cancel()
@@ -106,6 +126,11 @@ func main() {
 			log.Fatal(err)
 		}
 		defer pool.Close()
+		if cohortCfg.Mode == operations.CohortExpanded {
+			if res, err := operations.CanExpand(context.Background(), pool, os.Getenv("MANTIS_APPLICATION_SCHEMA")); err != nil || !res.CanExpand {
+				log.Fatal("cutover readiness gates failed for expanded cohort mode")
+			}
+		}
 		attachDiagnostics(handler, pool, sessions, databaseURL, os.Getenv("MANTIS_APPLICATION_SCHEMA"), diagnoseOptions{})
 		reader := projectstore.New(pool)
 		handler.AttachProjects(reader)
@@ -184,7 +209,7 @@ func main() {
 		native = api.New(tokens, app.TokenScope{Projects: reader}, *authority, nativeOptions)
 		native.AttachIssues(issuesReporting, issues.NewReading(issueReader))
 		native.AttachFilters(app.NewIntegrationSearch(queuestore.NewIntegrationSearch(pool, queueAccess, provider), app.IssueProfiles{Identity: sessions}))
-		compatAdapter = compat.New(tokens, app.TokenScope{Projects: reader}, issueReader, issuesReporting, queue, *authority, compat.Config{}, time.Now)
+		compatAdapter = compat.New(tokens, app.TokenScope{Projects: reader}, issueReader, issuesReporting, queue, *authority, compat.Config{WriteFence: writeFence, CohortGate: cohortCfg.Allows}, time.Now)
 	}
 	server := &http.Server{
 		Addr: *listen, Handler: compat.Mount(api.Mount(handler, native), compatAdapter),

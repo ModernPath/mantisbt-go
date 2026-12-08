@@ -56,8 +56,10 @@ type QueueReader interface {
 // Config gates compatibility adapter routes by inventoried consumer name and sunset time.
 // SR-396-0 (Decision 6a0b80df Option A)
 type Config struct {
-	Enabled   bool
-	Consumers map[string]time.Time
+	Enabled    bool
+	Consumers  map[string]time.Time
+	WriteFence bool
+	CohortGate func(actorID string) bool
 }
 
 // Server serves config-gated legacy REST and SOAP compatibility adapters.
@@ -163,6 +165,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case http.MethodGet:
 			s.handleRESTList(w, r, principal)
 		case http.MethodPost:
+			if s.config.WriteFence {
+				writeJSONError(w, http.StatusServiceUnavailable, "Service is in cutover write-fence mode.")
+				return
+			}
+			if s.config.CohortGate != nil && !s.config.CohortGate(principal.Token.OwnerID) {
+				writeJSONError(w, http.StatusForbidden, "Pilot cutover read-only for non-cohort actor.")
+				return
+			}
 			s.handleRESTCreate(w, r, principal)
 		default:
 			w.Header().Set("Allow", "GET, POST")

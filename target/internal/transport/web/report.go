@@ -86,6 +86,9 @@ func (s *Server) report(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodGet && r.URL.EscapedPath() == "/workspace/issues/new":
 		s.reports.open(w, r, actor, session)
 	case r.Method == http.MethodPost && r.URL.EscapedPath() == "/workspace/issues":
+		if !s.allowMutation(w, actor) {
+			return
+		}
 		s.reports.submit(w, r, actor, session, s.origin)
 	default:
 		if r.URL.EscapedPath() == "/workspace/issues/new" {

@@ -57,6 +57,8 @@ type Server struct {
 	diagnostics          *diagnostics
 	readiness            Readiness
 	legacyLinks          LegacyLinkResolver
+	writeFence           bool
+	cohortGate           func(actorID string) bool
 }
 
 func New(sessions *identity.Service, authority, origin string) *Server {
@@ -66,6 +68,23 @@ func New(sessions *identity.Service, authority, origin string) *Server {
 }
 
 // ServeHTTP checks the actual TLS listener and canonical authority before routing.
+func (s *Server) AttachMutationGates(writeFence bool, cohortGate func(actorID string) bool) {
+	s.writeFence = writeFence
+	s.cohortGate = cohortGate
+}
+
+func (s *Server) allowMutation(w http.ResponseWriter, actorID string) bool {
+	if s.writeFence {
+		http.Error(w, "Service is in cutover write-fence mode.", http.StatusServiceUnavailable)
+		return false
+	}
+	if s.cohortGate != nil && !s.cohortGate(actorID) {
+		http.Error(w, "Pilot cutover read-only for non-cohort actor.", http.StatusForbidden)
+		return false
+	}
+	return true
+}
+
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if r.TLS == nil || r.Host != s.authority {

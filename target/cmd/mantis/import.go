@@ -10,8 +10,10 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	reportstore "mantisbtmodern.local/pilot/internal/issues/postgres"
 	"mantisbtmodern.local/pilot/internal/migration"
 	"mantisbtmodern.local/pilot/internal/migration/legacy"
@@ -25,7 +27,45 @@ type importPorts struct {
 	issues   reportstore.Importer
 }
 
-var _ migration.Ports = importPorts{}
+var (
+	_ migration.Ports      = importPorts{}
+	_ migration.DeltaPorts = importPorts{}
+)
+
+func (p importPorts) DeleteEntity(ctx context.Context, tx pgx.Tx, group, targetID string) error {
+	switch group {
+	case migration.GroupIssues:
+		for _, stmt := range []string{
+			`DELETE FROM issue_attachment_source_aliases WHERE attachment_id IN (SELECT id FROM issue_attachments WHERE issue_id=$1::uuid)`,
+			`DELETE FROM issue_attachment_activity WHERE issue_id=$1::uuid`,
+			`DELETE FROM issue_note_activity WHERE issue_id=$1::uuid`,
+			`DELETE FROM issue_attachments WHERE issue_id=$1::uuid`,
+			`DELETE FROM issue_monitors WHERE issue_id=$1::uuid`,
+			`DELETE FROM issue_relationships WHERE source_issue_id=$1::uuid OR target_issue_id=$1::uuid`,
+			`DELETE FROM issue_history WHERE issue_id=$1::uuid`,
+			`DELETE FROM issue_notes WHERE issue_id=$1::uuid`,
+			`DELETE FROM issue_submission_receipts WHERE issue_id=$1::uuid`,
+			`DELETE FROM issues WHERE id=$1::uuid`,
+		} {
+			if _, err := tx.Exec(ctx, stmt, targetID); err != nil {
+				return err
+			}
+		}
+		return nil
+	default:
+		return fmt.Errorf("unsupported delta delete group %q", group)
+	}
+}
+
+func (p importPorts) UpdateEntity(ctx context.Context, tx pgx.Tx, op migration.DeltaOp) error {
+	switch op.Group {
+	case migration.GroupIssues:
+		_, err := tx.Exec(ctx, `UPDATE issues SET summary=$2, updated_at=now() WHERE id=$1::uuid`, op.TargetID, op.Summary)
+		return err
+	default:
+		return fmt.Errorf("unsupported delta update group %q", op.Group)
+	}
+}
 
 // conflict maps an adapter's conflict refusal to the Migration context's.
 func conflict(err error) error {
@@ -184,6 +224,55 @@ func runImport(args []string, getenv func(string) string, stdout, stderr io.Writ
 			return 0
 		}
 		report.WriteText(stdout)
+		return 0
+	case "delta":
+		manifestPath := flags.String("manifest", "", "delta operations JSON path")
+		runID := flags.String("run-id", "", "migration run UUID")
+		if flags.Parse(args[2:]) != nil || *manifestPath == "" || *runID == "" {
+			return 2
+		}
+		raw, err := os.ReadFile(*manifestPath)
+		if err != nil {
+			return 1
+		}
+		var ops []migration.DeltaOp
+		if err := json.Unmarshal(raw, &ops); err != nil {
+			return 1
+		}
+		pool, err := pgxpool.New(ctx, getenv("MANTIS_IMPORT_DATABASE_URL"))
+		if err != nil {
+			return 1
+		}
+		defer pool.Close()
+		applied, err := migration.ApplyDelta(ctx, pool, importPorts{}, *runID, ops)
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		_ = json.NewEncoder(stdout).Encode(map[string]int{"applied": applied})
+		return 0
+	case "probe-drift":
+		sinceRaw := flags.String("since", "", "freeze timestamp (RFC3339)")
+		if flags.Parse(args[2:]) != nil || *sinceRaw == "" {
+			return 2
+		}
+		since, err := time.Parse(time.RFC3339, *sinceRaw)
+		if err != nil {
+			return 2
+		}
+		pool, err := openReadyDatabase(ctx, getenv("MANTIS_PILOT_DATABASE_URL"), getenv("MANTIS_APPLICATION_SCHEMA"))
+		if err != nil {
+			return 1
+		}
+		defer pool.Close()
+		rep, err := migration.ProbeDrift(ctx, pool, since)
+		if err != nil {
+			return 1
+		}
+		_ = json.NewEncoder(stdout).Encode(rep)
+		if !rep.Clean {
+			return 1
+		}
 		return 0
 	}
 	fmt.Fprintln(stderr, importUsage)

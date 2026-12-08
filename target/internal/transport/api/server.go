@@ -53,10 +53,12 @@ type AccountProfiles interface {
 
 // Options captures native availability and account composition at startup.
 type Options struct {
-	Offline  bool
-	Disabled bool
-	Version  string
-	Profiles AccountProfiles
+	Offline    bool
+	Disabled   bool
+	Version    string
+	Profiles   AccountProfiles
+	WriteFence bool
+	CohortGate func(actorID string) bool
 }
 
 type Server struct {
@@ -105,7 +107,18 @@ func (s *Server) Handle(method, pattern string, handler AuthorizedHandler) {
 				return
 			}
 			if prepareNativeBody(w, r) {
-				handler(w, r, r.Context().Value(principalKey{}).(identity.Principal))
+				principal := r.Context().Value(principalKey{}).(identity.Principal)
+				if r.Method != http.MethodGet && r.Method != http.MethodHead {
+					if s.options.WriteFence {
+						WriteError(w, r, http.StatusServiceUnavailable, "unavailable", "Service is in cutover write-fence mode.", nil)
+						return
+					}
+					if s.options.CohortGate != nil && !s.options.CohortGate(principal.Token.OwnerID) {
+						WriteError(w, r, http.StatusForbidden, "insufficient_scope", "Pilot cutover read-only for non-cohort actor.", nil)
+						return
+					}
+				}
+				handler(w, r, principal)
 			}
 		})
 		s.patterns[pattern] = route
