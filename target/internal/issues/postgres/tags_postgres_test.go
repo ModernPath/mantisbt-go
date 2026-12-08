@@ -235,3 +235,65 @@ func TestIssueTagsDetachUpdateRetireAndCapPostgres(t *testing.T) {
 		t.Fatalf("expected ErrInvalidTagName for >256 tags in ReconcileIssueTags, got %v", err)
 	}
 }
+
+func TestIssueTagsAttachByUUIDAndWildcardPrefixPostgres(t *testing.T) {
+	pool := dependencyTestPool(t)
+	ctx := context.Background()
+
+	const (
+		projID    = "94830000-0000-4000-8000-000000000001"
+		catID     = "94830000-0000-4000-8000-000000000002"
+		issID     = "94830000-0000-4000-8000-000000000003"
+		missingID = "94830000-0000-4000-8000-000000000099"
+	)
+
+	for _, stmt := range []string{
+		`INSERT INTO projects (id, name, enabled, is_public) VALUES ('` + projID + `', 'TagUUIDWild', true, true)`,
+		`INSERT INTO project_categories (id, project_id, name, enabled) VALUES ('` + catID + `', '` + projID + `', 'C1', true)`,
+		`INSERT INTO project_members (project_id, actor_id, role_level) VALUES ('` + projID + `', 'bob', 70)`,
+		`INSERT INTO issues (id, project_id, category_id, reporter_id, summary, description, steps, additional_information, status, resolution, visibility) VALUES
+			('` + issID + `', '` + projID + `', '` + catID + `', 'bob', 'Iss', 'd', '', '', 'new', 'open', 'public')`,
+	} {
+		if _, err := pool.Exec(ctx, stmt); err != nil {
+			t.Fatalf("seed uuid/wildcard test: %v", err)
+		}
+	}
+
+	reader := NewIssueReader(pool, projectstore.New(pool), tagTestProfiles{"bob": "bob"})
+
+	activeTag, err := reader.CreateTag(ctx, "bob", "AlphaTag", "")
+	if err != nil {
+		t.Fatalf("CreateTag active: %v", err)
+	}
+	retiredTag, err := reader.CreateTag(ctx, "bob", "RetiredTag", "")
+	if err != nil {
+		t.Fatalf("CreateTag retired: %v", err)
+	}
+	if err := reader.RetireTag(ctx, "bob", retiredTag.ID); err != nil {
+		t.Fatalf("RetireTag: %v", err)
+	}
+
+	// AttachIssueTags by canonical UUID succeeds for active tag.
+	attached, err := reader.AttachIssueTags(ctx, "bob", issID, []string{" " + activeTag.ID + " "})
+	if err != nil || len(attached) != 1 || attached[0].TagID != activeTag.ID {
+		t.Fatalf("AttachIssueTags by UUID: %+v err=%v", attached, err)
+	}
+	// Missing UUID -> ErrTagNotFound; retired UUID -> ErrTagRetired.
+	if _, err := reader.AttachIssueTags(ctx, "bob", issID, []string{missingID}); !errors.Is(err, issues.ErrTagNotFound) {
+		t.Fatalf("expected ErrTagNotFound for missing UUID, got %v", err)
+	}
+	if _, err := reader.AttachIssueTags(ctx, "bob", issID, []string{retiredTag.ID}); !errors.Is(err, issues.ErrTagRetired) {
+		t.Fatalf("expected ErrTagRetired for retired UUID, got %v", err)
+	}
+
+	// Wildcard-safe prefix search: '%', '_', '\' do not match unrelated tags.
+	for _, q := range []string{"%", "_", `\`} {
+		got, err := reader.ListAuthorizedTags(ctx, "bob", q)
+		if err != nil {
+			t.Fatalf("ListAuthorizedTags(%q): %v", q, err)
+		}
+		if len(got) != 0 {
+			t.Fatalf("expected 0 matches for wildcard query %q, got %+v", q, got)
+		}
+	}
+}

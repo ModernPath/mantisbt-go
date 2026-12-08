@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"mantisbtmodern.local/pilot/internal/issues"
@@ -14,10 +15,14 @@ type stubRevisionStore struct {
 	fieldCalls []string
 	fieldRevs  map[string][]issues.FieldRevision
 	noteRevs   []issues.NoteRevision
+	err        error
 }
 
 func (s *stubRevisionStore) ListIssueFieldRevisions(_ context.Context, _, _, field string, _ int64, limit int) ([]issues.FieldRevision, error) {
 	s.fieldCalls = append(s.fieldCalls, field)
+	if s.err != nil {
+		return nil, s.err
+	}
 	revs := s.fieldRevs[field]
 	if len(revs) > limit {
 		return revs[:limit], nil
@@ -25,6 +30,9 @@ func (s *stubRevisionStore) ListIssueFieldRevisions(_ context.Context, _, _, fie
 	return revs, nil
 }
 func (s *stubRevisionStore) ListNoteRevisions(_ context.Context, _, _, _ string, _ int64, limit int) ([]issues.NoteRevision, error) {
+	if s.err != nil {
+		return nil, s.err
+	}
 	if len(s.noteRevs) > limit {
 		return s.noteRevs[:limit], nil
 	}
@@ -118,5 +126,19 @@ func TestWebRevisionsRoutes(t *testing.T) {
 	rec2 := httptest.NewRecorder()
 	if !srv.handleRevisionRoute(rec2, req2) || rec2.Code != http.StatusUnauthorized {
 		t.Fatalf("unauth GET note revisions status = %d, want 401", rec2.Code)
+	}
+
+	// 6. ErrRevisionForbidden -> 404 Issue unavailable. (uniform non-disclosure).
+	store.err = issues.ErrRevisionForbidden
+	for _, target := range []string{
+		testOrigin + "/workspace/api/issues/22222222-2222-4222-8222-222222222222/revisions?field=description",
+		testOrigin + "/workspace/api/issues/22222222-2222-4222-8222-222222222222/notes/33333333-3333-4333-8333-333333333333/revisions",
+	} {
+		forbReq := httptest.NewRequest(http.MethodGet, target, nil)
+		forbReq.AddCookie(&http.Cookie{Name: sessionCookie, Value: tok})
+		forbRec := httptest.NewRecorder()
+		if !srv.handleRevisionRoute(forbRec, forbReq) || forbRec.Code != http.StatusNotFound || strings.TrimSpace(forbRec.Body.String()) != "Issue unavailable." {
+			t.Fatalf("forbidden %s status = %d body = %q, want 404 Issue unavailable.", target, forbRec.Code, forbRec.Body.String())
+		}
 	}
 }

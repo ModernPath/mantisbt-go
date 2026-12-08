@@ -2,7 +2,6 @@ package web
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -40,12 +39,8 @@ func parseRevisionQuery(r *http.Request) (before int64, limit int, ok bool) {
 	return before, limit, true
 }
 
-func writeRevisionError(w http.ResponseWriter, err error) {
-	if errors.Is(err, issues.ErrRevisionForbidden) {
-		http.Error(w, "Forbidden.", http.StatusForbidden)
-	} else {
-		http.Error(w, "Issue unavailable.", http.StatusNotFound)
-	}
+func writeRevisionError(w http.ResponseWriter, _ error) {
+	http.Error(w, "Issue unavailable.", http.StatusNotFound)
 }
 
 func (s *Server) handleRevisionRoute(w http.ResponseWriter, r *http.Request) bool {

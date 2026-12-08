@@ -56,6 +56,8 @@ type Server struct {
 	tags                 TagStore
 	monitors             MonitorStore
 	revisions            RevisionStore
+	mailQueue            MailQueueStore
+	reminders            ReminderStore
 	projectAdmin         projects.GovernanceReader
 	projectMembership    projects.MembershipService
 	projectMetadata      projects.MetadataService
@@ -164,7 +166,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.issueDetail(w, r, rawID)
 		return
 	}
-	if s.handleTagsRoute(w, r) || s.handleMonitorRoute(w, r) || s.handleRevisionRoute(w, r) {
+	if s.handleTagsRoute(w, r) || s.handleMonitorRoute(w, r) || s.handleRevisionRoute(w, r) || s.handleMailQueueRoute(w, r) || s.handleReminderRoute(w, r) {
 		return
 	}
 	path := r.URL.EscapedPath()

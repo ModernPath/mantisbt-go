@@ -7,7 +7,9 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"mantisbtmodern.local/pilot/internal/issues"
 	"mantisbtmodern.local/pilot/internal/projects"
@@ -15,17 +17,39 @@ import (
 	"mantisbtmodern.local/pilot/migrations"
 )
 
-func TestProjectLifecycleFieldsValidationPostgres(t *testing.T) {
+func appTestPool(t *testing.T) *pgxpool.Pool {
+	t.Helper()
 	dsn := os.Getenv("MANTIS_PILOT_PG_DSN")
 	if dsn == "" {
 		t.Skip("MANTIS_PILOT_PG_DSN unset")
 	}
 	ctx := context.Background()
-	pool, err := pgxpool.New(ctx, dsn)
+	admin, err := pgxpool.New(ctx, dsn)
 	if err != nil {
 		t.Fatalf("pgxpool: %v", err)
 	}
-	defer pool.Close()
+	schema := fmt.Sprintf("app_test_%d", time.Now().UnixNano())
+	if _, err := admin.Exec(ctx, "CREATE SCHEMA "+pgx.Identifier{schema}.Sanitize()); err != nil {
+		admin.Close()
+		t.Fatalf("create schema: %v", err)
+	}
+	t.Cleanup(func() {
+		_, _ = admin.Exec(context.Background(), "DROP SCHEMA IF EXISTS "+pgx.Identifier{schema}.Sanitize()+" CASCADE")
+		admin.Close()
+	})
+	cfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		t.Fatalf("parse dsn: %v", err)
+	}
+	cfg.AfterConnect = func(ctx context.Context, conn *pgx.Conn) error {
+		_, err := conn.Exec(ctx, "SET search_path TO "+pgx.Identifier{schema}.Sanitize())
+		return err
+	}
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatalf("pgxpool config: %v", err)
+	}
+	t.Cleanup(pool.Close)
 	pkg, err := migrations.Load()
 	if err != nil {
 		t.Fatalf("migrations.Load: %v", err)
@@ -35,6 +59,12 @@ func TestProjectLifecycleFieldsValidationPostgres(t *testing.T) {
 			t.Fatalf("apply %s: %v", step.Name, err)
 		}
 	}
+	return pool
+}
+
+func TestProjectLifecycleFieldsValidationPostgres(t *testing.T) {
+	ctx := context.Background()
+	pool := appTestPool(t)
 
 	const (
 		projID = "10030000-0000-4000-8000-000000000001"

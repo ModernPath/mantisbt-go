@@ -30,6 +30,20 @@ func (r *IssueReader) ReadProjectFormatting(ctx context.Context, actor, projectI
 		return issues.FormattingProfile{}, err
 	}
 	defer tx.Rollback(ctx)
+	access, err := r.projects.ReadAccess(ctx, tx, actor, projectID)
+	if err != nil {
+		return issues.FormattingProfile{}, err
+	}
+	hasAccess := false
+	for _, entry := range access {
+		if entry.Project.ID == projectID && entry.Role != nil && entry.Role.Valid() {
+			hasAccess = true
+			break
+		}
+	}
+	if !hasAccess {
+		return issues.FormattingProfile{}, issues.ErrIssueUnavailable
+	}
 	prof, err := r.readFormattingPolicyTx(ctx, tx, projectID)
 	if err != nil {
 		return issues.FormattingProfile{}, err

@@ -76,6 +76,9 @@ func ExtractMentionSpans(text string, marker byte) []MentionSpan {
 		j := i + runLen
 		matched := -1
 		for j < len(text) {
+			if text[j] == '\n' || text[j] == '\r' {
+				break
+			}
 			if text[j] != '`' || hasOddBackslashesBefore(text, j) {
 				j++
 				continue

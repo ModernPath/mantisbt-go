@@ -27,7 +27,7 @@ func TestDeliveryAndRemindersPostgres(t *testing.T) {
 		`INSERT INTO projects (id, name, enabled, is_public) VALUES ('` + projPub + `', 'Pub950', true, true), ('` + projPriv + `', 'Priv950', true, false)`,
 		`INSERT INTO project_categories (id, project_id, name, enabled) VALUES ('` + catPub + `', '` + projPub + `', 'C1', true), ('` + catPriv + `', '` + projPriv + `', 'C2', true)`,
 		`INSERT INTO project_members (project_id, actor_id, role_level) VALUES ('` + projPub + `', 'alice', 25), ('` + projPub + `', 'bob', 55), ('` + projPub + `', 'carol', 25), ('` + projPriv + `', 'bob', 55), ('` + projPriv + `', 'carol', 25)`,
-		`INSERT INTO project_issue_read_policies (project_id, read_threshold, private_threshold, limited_threshold, limited_mode) VALUES ('` + projPriv + `', 25, 55, 25, 'none')`,
+		`INSERT INTO project_issue_read_policies (project_id, read_threshold, private_threshold, limited_threshold, limited_mode) VALUES ('` + projPriv + `', 25, 55, 0, 'none')`,
 		`INSERT INTO issues (id, project_id, category_id, reporter_id, summary, description, steps, additional_information, status, resolution, visibility) VALUES
 			('` + issPub + `', '` + projPub + `', '` + catPub + `', 'alice', 'Pub950', 'd', '', '', 'new', 'open', 'public'),
 			('` + issPriv + `', '` + projPriv + `', '` + catPriv + `', 'bob', 'Priv950', 'd', '', '', 'new', 'open', 'private')`,

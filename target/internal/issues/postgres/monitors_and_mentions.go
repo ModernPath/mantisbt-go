@@ -177,7 +177,12 @@ func (r *IssueReader) RecordIssueMentions(ctx context.Context, actor, issueID st
 	}
 	noteVis := "public"
 	if noteID != nil {
-		_ = tx.QueryRow(ctx, `SELECT visibility FROM issue_notes WHERE id=$1::uuid`, *noteID).Scan(&noteVis)
+		if err := tx.QueryRow(ctx, `SELECT visibility FROM issue_notes WHERE id=$1::uuid AND issue_id=$2::uuid AND retired_at IS NULL`, *noteID, issueID).Scan(&noteVis); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return issues.ErrIssueUnavailable
+			}
+			return err
+		}
 	}
 	if err := r.RecordIssueMentionsTx(ctx, tx, actor, issueID, noteID, noteVis, candidates, resolveActor); err != nil {
 		return err

@@ -3,36 +3,15 @@ package app
 import (
 	"context"
 	"errors"
-	"os"
 	"testing"
 
-	"github.com/jackc/pgx/v5/pgxpool"
 	"mantisbtmodern.local/pilot/internal/issues"
 	projectstore "mantisbtmodern.local/pilot/internal/projects/postgres"
-	"mantisbtmodern.local/pilot/migrations"
 )
 
 func TestIssueMoveMappingPostgres(t *testing.T) {
-	dsn := os.Getenv("MANTIS_PILOT_PG_DSN")
-	if dsn == "" {
-		t.Skip("MANTIS_PILOT_PG_DSN unset")
-	}
 	ctx := context.Background()
-	pool, err := pgxpool.New(ctx, dsn)
-	if err != nil {
-		t.Fatalf("pgxpool: %v", err)
-	}
-	defer pool.Close()
-
-	pkg, err := migrations.Load()
-	if err != nil {
-		t.Fatalf("migrations.Load: %v", err)
-	}
-	for _, step := range pkg.Steps {
-		if _, err := pool.Exec(ctx, step.SQL); err != nil {
-			t.Fatalf("apply %s: %v", step.Name, err)
-		}
-	}
+	pool := appTestPool(t)
 
 	const (
 		srcProjID  = "10040000-0000-4000-8000-000000000001"

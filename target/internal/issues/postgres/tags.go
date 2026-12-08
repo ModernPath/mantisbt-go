@@ -55,7 +55,8 @@ func (r *IssueReader) ListAuthorizedTags(ctx context.Context, actor, query strin
 		return nil, err
 	}
 	q := strings.ToLower(strings.TrimSpace(query))
-	args = append(args, q)
+	escaped := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(q)
+	args = append(args, escaped)
 	rows, err := tx.Query(ctx, cte+`
 		SELECT t.id::text, t.name, t.description, t.created_by, t.created_at, t.retired_at,
 			count(DISTINCT ai.id)::int AS usage_count
@@ -63,7 +64,7 @@ func (r *IssueReader) ListAuthorizedTags(ctx context.Context, actor, query strin
 		LEFT JOIN issue_tag_associations a ON a.tag_id = t.id
 		LEFT JOIN authorized_issues ai ON ai.id = a.issue_id
 		WHERE t.retired_at IS NULL
-		  AND ($4 = '' OR t.normalized_name LIKE $4 || '%')
+		  AND ($4 = '' OR t.normalized_name LIKE $4 || '%' ESCAPE '\')
 		GROUP BY t.id
 		ORDER BY t.normalized_name, t.id
 		LIMIT 20`, args...)
@@ -321,11 +322,7 @@ func (r *IssueReader) AttachIssueTags(ctx context.Context, actor, issueID string
 	}
 	var added int64
 	for _, raw := range names {
-		clean, norm, err := issues.NormalizeTagName(raw)
-		if err != nil {
-			return nil, err
-		}
-		tagID, err := r.resolveOrCreateTagTx(ctx, tx, actor, clean, norm, *state.role >= pol.create)
+		tagID, _, err := r.resolveTagInputTx(ctx, tx, actor, raw, *state.role >= pol.create)
 		if err != nil {
 			return nil, err
 		}
@@ -423,32 +420,11 @@ func (r *IssueReader) ReconcileIssueTags(ctx context.Context, actor, issueID str
 		if state.role == nil || *state.role < pol.attach {
 			return nil, issues.ErrTagForbidden
 		}
-		trimmed := strings.TrimSpace(raw)
-		if issues.ValidID(trimmed) {
-			var tagID, tagName string
-			var retired bool
-			err := tx.QueryRow(ctx, `SELECT id::text, name, retired_at IS NOT NULL FROM tag_definitions WHERE id=$1::uuid FOR SHARE`, trimmed).Scan(&tagID, &tagName, &retired)
-			if err != nil {
-				if errors.Is(err, pgx.ErrNoRows) {
-					return nil, issues.ErrTagNotFound
-				}
-				return nil, err
-			}
-			if retired {
-				return nil, issues.ErrTagRetired
-			}
-			desired[tagID] = tagName
-			continue
-		}
-		clean, norm, err := issues.NormalizeTagName(raw)
+		tagID, tagName, err := r.resolveTagInputTx(ctx, tx, actor, raw, *state.role >= pol.create)
 		if err != nil {
 			return nil, err
 		}
-		tagID, err := r.resolveOrCreateTagTx(ctx, tx, actor, clean, norm, *state.role >= pol.create)
-		if err != nil {
-			return nil, err
-		}
-		desired[tagID] = clean
+		desired[tagID] = tagName
 	}
 	rows, err := tx.Query(ctx, `SELECT a.tag_id::text, a.attached_by, d.created_by FROM issue_tag_associations a
 		JOIN tag_definitions d ON d.id=a.tag_id
@@ -505,6 +481,34 @@ func (r *IssueReader) ReconcileIssueTags(ctx context.Context, actor, issueID str
 		return nil, err
 	}
 	return r.ListIssueTags(ctx, actor, issueID)
+}
+
+func (r *IssueReader) resolveTagInputTx(ctx context.Context, tx pgx.Tx, actor, raw string, canCreate bool) (string, string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if issues.ValidID(trimmed) {
+		var tagID, tagName string
+		var retired bool
+		err := tx.QueryRow(ctx, `SELECT id::text, name, retired_at IS NOT NULL FROM tag_definitions WHERE id=$1::uuid FOR SHARE`, trimmed).Scan(&tagID, &tagName, &retired)
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return "", "", issues.ErrTagNotFound
+			}
+			return "", "", err
+		}
+		if retired {
+			return "", "", issues.ErrTagRetired
+		}
+		return tagID, tagName, nil
+	}
+	clean, norm, err := issues.NormalizeTagName(raw)
+	if err != nil {
+		return "", "", err
+	}
+	tagID, err := r.resolveOrCreateTagTx(ctx, tx, actor, clean, norm, canCreate)
+	if err != nil {
+		return "", "", err
+	}
+	return tagID, clean, nil
 }
 
 func (r *IssueReader) resolveOrCreateTagTx(ctx context.Context, tx pgx.Tx, actor, clean, norm string, canCreate bool) (string, error) {
