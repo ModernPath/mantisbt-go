@@ -153,6 +153,24 @@ func renderMarkdownLines(s string) string {
 	return strings.Join(out, "\n")
 }
 
+// FormatRevisionTime converts t to the given IANA timezone (falling back to UTC)
+// and formats it using dateFormat ("Y-m-d H:i" or "Y/m/d H:i"), returning
+// "Unavailable" when t is nil.
+func FormatRevisionTime(t *time.Time, dateFormat, ianaTZ string) string {
+	if t == nil {
+		return "Unavailable"
+	}
+	loc, err := time.LoadLocation(ianaTZ)
+	if err != nil || loc == nil {
+		loc = time.UTC
+	}
+	layout := "2006-01-02 15:04"
+	if dateFormat == "Y/m/d H:i" {
+		layout = "2006/01/02 15:04"
+	}
+	return t.In(loc).Format(layout)
+}
+
 // RenderIssueText renders raw text safely according to the owning project's
 // formatting profile, escaping all raw HTML and blocking unsafe link schemes and remote images.
 func RenderIssueText(raw string, prof FormattingProfile, canReadIssue func(id int) bool) string {

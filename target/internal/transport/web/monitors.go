@@ -138,7 +138,7 @@ func (s *Server) handleMonitorRoute(w http.ResponseWriter, r *http.Request) bool
 		if !s.allowMutation(w, actor) {
 			return true
 		}
-		if r.Header.Get("Origin") != s.origin {
+		if len(r.Header.Values("Origin")) != 1 || r.Header.Get("Origin") != s.origin {
 			http.Error(w, "Invalid origin.", http.StatusForbidden)
 			return true
 		}

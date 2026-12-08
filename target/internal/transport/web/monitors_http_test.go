@@ -140,6 +140,16 @@ func TestWebMonitorsRoutesAndProofs(t *testing.T) {
 		t.Fatalf("bad Origin status = %d, want 403", badOriginRec.Code)
 	}
 
+	// 403 duplicate Origin headers.
+	dupOriginReq := httptest.NewRequest(http.MethodPost, testOrigin+"/workspace/issues/"+issueID+"/monitors", bytes.NewBufferString(`{"target":"bob"}`))
+	dupOriginReq.AddCookie(&http.Cookie{Name: sessionCookie, Value: tok})
+	dupOriginReq.Header.Add("Origin", testOrigin)
+	dupOriginReq.Header.Add("Origin", "https://evil.example")
+	dupOriginRec := httptest.NewRecorder()
+	if !srv.handleMonitorRoute(dupOriginRec, dupOriginReq) || dupOriginRec.Code != http.StatusForbidden {
+		t.Fatalf("duplicate Origin status = %d, want 403", dupOriginRec.Code)
+	}
+
 	// Attach purpose-bound proof signer.
 	sign := func(a, session, verb, id, target string) string {
 		return a + "|" + session + "|" + verb + "|" + id + "|" + target

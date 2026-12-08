@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"html"
 	"net/http"
 	"strconv"
 	"strings"
@@ -59,6 +60,101 @@ func writeRevisionError(w http.ResponseWriter, _ error) {
 	http.Error(w, "Issue unavailable.", http.StatusNotFound)
 }
 
+func wantsRevisionHTML(r *http.Request) bool {
+	return strings.Contains(r.Header.Get("Accept"), "text/html") || r.URL.Query().Get("format") == "html"
+}
+
+func olderRevisionsURL(r *http.Request, field string, oldestVersion int64) string {
+	q := r.URL.Query()
+	q.Del("revision")
+	q.Set("before", strconv.FormatInt(oldestVersion, 10))
+	if field != "" {
+		q.Set("field", field)
+	}
+	return r.URL.EscapedPath() + "?" + q.Encode()
+}
+
+func derefActor(actorID *string) string {
+	if actorID == nil {
+		return ""
+	}
+	return *actorID
+}
+
+func writeRevisionHTML(w http.ResponseWriter, body string) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write([]byte("<!doctype html><html><head><meta charset=\"utf-8\"><title>Revisions</title></head><body>" + body + "</body></html>"))
+}
+
+func renderFieldRevisionTable(b *strings.Builder, r *http.Request, field string, revs []issues.FieldRevision, hasOlder bool) {
+	b.WriteString("<table><thead><tr><th>Version</th><th>Actor</th><th>Time</th><th>Provenance</th><th>Body</th></tr></thead><tbody>")
+	for _, rev := range revs {
+		b.WriteString("<tr><td>")
+		b.WriteString(strconv.FormatInt(rev.Version, 10))
+		b.WriteString("</td><td>")
+		b.WriteString(html.EscapeString(derefActor(rev.ActorID)))
+		b.WriteString("</td><td>")
+		b.WriteString(html.EscapeString(issues.FormatRevisionTime(rev.OccurredAt, "Y-m-d H:i", "UTC")))
+		b.WriteString("</td><td>")
+		b.WriteString(html.EscapeString(rev.Provenance))
+		b.WriteString("</td><td>")
+		b.WriteString(html.EscapeString(rev.Body))
+		b.WriteString("</td></tr>")
+	}
+	b.WriteString("</tbody></table>")
+	if hasOlder && len(revs) > 0 {
+		href := olderRevisionsURL(r, field, revs[len(revs)-1].Version)
+		b.WriteString(`<p><a href="`)
+		b.WriteString(html.EscapeString(href))
+		b.WriteString(`">Older revisions</a></p>`)
+	}
+}
+
+func renderNoteRevisionTable(b *strings.Builder, r *http.Request, revs []issues.NoteRevision, hasOlder bool) {
+	b.WriteString("<table><thead><tr><th>Version</th><th>Actor</th><th>Time</th><th>Previous Body</th><th>Body</th></tr></thead><tbody>")
+	for _, rev := range revs {
+		b.WriteString("<tr><td>")
+		b.WriteString(strconv.FormatInt(rev.Version, 10))
+		b.WriteString("</td><td>")
+		b.WriteString(html.EscapeString(derefActor(rev.ActorID)))
+		b.WriteString("</td><td>")
+		b.WriteString(html.EscapeString(issues.FormatRevisionTime(rev.CreatedAt, "Y-m-d H:i", "UTC")))
+		b.WriteString("</td><td>")
+		b.WriteString(html.EscapeString(rev.PreviousBody))
+		b.WriteString("</td><td>")
+		b.WriteString(html.EscapeString(rev.Body))
+		b.WriteString("</td></tr>")
+	}
+	b.WriteString("</tbody></table>")
+	if hasOlder && len(revs) > 0 {
+		href := olderRevisionsURL(r, "", revs[len(revs)-1].Version)
+		b.WriteString(`<p><a href="`)
+		b.WriteString(html.EscapeString(href))
+		b.WriteString(`">Older revisions</a></p>`)
+	}
+}
+
+func writeFieldRevisionResponse(w http.ResponseWriter, r *http.Request, field string, revs []issues.FieldRevision, hasOlder bool) {
+	if wantsRevisionHTML(r) {
+		var b strings.Builder
+		renderFieldRevisionTable(&b, r, field, revs, hasOlder)
+		writeRevisionHTML(w, b.String())
+		return
+	}
+	writeWebJSON(w, http.StatusOK, map[string]any{"revisions": revs, "has_older": hasOlder})
+}
+
+func writeNoteRevisionResponse(w http.ResponseWriter, r *http.Request, revs []issues.NoteRevision, hasOlder bool) {
+	if wantsRevisionHTML(r) {
+		var b strings.Builder
+		renderNoteRevisionTable(&b, r, revs, hasOlder)
+		writeRevisionHTML(w, b.String())
+		return
+	}
+	writeWebJSON(w, http.StatusOK, map[string]any{"revisions": revs, "has_older": hasOlder})
+}
+
 func (s *Server) handleRevisionRoute(w http.ResponseWriter, r *http.Request) bool {
 	if s.revisions == nil || r.Method != http.MethodGet {
 		return false
@@ -96,7 +192,7 @@ func (s *Server) handleRevisionRoute(w http.ResponseWriter, r *http.Request) boo
 				writeRevisionError(w, issues.ErrIssueUnavailable)
 				return true
 			}
-			writeWebJSON(w, http.StatusOK, map[string]any{"revisions": list[:1], "has_older": false})
+			writeNoteRevisionResponse(w, r, list[:1], false)
 			return true
 		}
 		list, err := s.revisions.ListNoteRevisions(r.Context(), actor, issueID, noteID, before, limit+1)
@@ -108,12 +204,18 @@ func (s *Server) handleRevisionRoute(w http.ResponseWriter, r *http.Request) boo
 		if hasOlder {
 			list = list[:limit]
 		}
-		writeWebJSON(w, http.StatusOK, map[string]any{"revisions": list, "has_older": hasOlder})
+		writeNoteRevisionResponse(w, r, list, hasOlder)
 		return true
 	}
 	field := r.URL.Query().Get("field")
 	if field == "" {
+		type fieldPage struct {
+			name     string
+			revs     []issues.FieldRevision
+			hasOlder bool
+		}
 		overview := make(map[string]any, 3)
+		pages := make([]fieldPage, 0, 3)
 		for _, f := range []string{"description", "steps_to_reproduce", "additional_information"} {
 			if revision > 0 {
 				list, err := s.revisions.ListIssueFieldRevisions(r.Context(), actor, rest, f, revision+1, 1)
@@ -123,6 +225,7 @@ func (s *Server) handleRevisionRoute(w http.ResponseWriter, r *http.Request) boo
 				}
 				if len(list) > 0 && list[0].Version == revision {
 					overview[f] = map[string]any{"revisions": list[:1], "has_older": false}
+					pages = append(pages, fieldPage{name: f, revs: list[:1], hasOlder: false})
 				}
 				continue
 			}
@@ -139,9 +242,24 @@ func (s *Server) handleRevisionRoute(w http.ResponseWriter, r *http.Request) boo
 				list = list[:limit]
 			}
 			overview[f] = map[string]any{"revisions": list, "has_older": hasOlder}
+			pages = append(pages, fieldPage{name: f, revs: list, hasOlder: hasOlder})
 		}
 		if revision > 0 && len(overview) == 0 {
 			writeRevisionError(w, issues.ErrIssueUnavailable)
+			return true
+		}
+		if wantsRevisionHTML(r) {
+			var b strings.Builder
+			for _, p := range pages {
+				b.WriteString("<h2>")
+				b.WriteString(html.EscapeString(p.name))
+				b.WriteString("</h2>")
+				renderFieldRevisionTable(&b, r, p.name, p.revs, p.hasOlder)
+			}
+			if len(pages) == 0 {
+				b.WriteString("<p>No revisions.</p>")
+			}
+			writeRevisionHTML(w, b.String())
 			return true
 		}
 		writeWebJSON(w, http.StatusOK, map[string]any{"fields": overview})
@@ -157,7 +275,7 @@ func (s *Server) handleRevisionRoute(w http.ResponseWriter, r *http.Request) boo
 			writeRevisionError(w, issues.ErrIssueUnavailable)
 			return true
 		}
-		writeWebJSON(w, http.StatusOK, map[string]any{"revisions": list[:1], "has_older": false})
+		writeFieldRevisionResponse(w, r, field, list[:1], false)
 		return true
 	}
 	list, err := s.revisions.ListIssueFieldRevisions(r.Context(), actor, rest, field, before, limit+1)
@@ -169,6 +287,6 @@ func (s *Server) handleRevisionRoute(w http.ResponseWriter, r *http.Request) boo
 	if hasOlder {
 		list = list[:limit]
 	}
-	writeWebJSON(w, http.StatusOK, map[string]any{"revisions": list, "has_older": hasOlder})
+	writeFieldRevisionResponse(w, r, field, list, hasOlder)
 	return true
 }

@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"mantisbtmodern.local/pilot/internal/issues"
 )
@@ -222,4 +223,55 @@ func TestWebRevisionsRoutes(t *testing.T) {
 			t.Fatalf("forbidden %s status = %d body = %q, want 404 Issue unavailable.", target, forbRec.Code, forbRec.Body.String())
 		}
 	}
+
+	// 7. FormatRevisionTime formatting, timezone conversion, and nil handling.
+	t.Run("FormatRevisionTime", func(t *testing.T) {
+		utcTime := time.Date(2026, 7, 15, 10, 30, 0, 0, time.UTC)
+		if got := issues.FormatRevisionTime(nil, "Y-m-d H:i", "Europe/Helsinki"); got != "Unavailable" {
+			t.Fatalf("nil time = %q, want Unavailable", got)
+		}
+		// Europe/Helsinki is UTC+3 in July (EEST).
+		if got := issues.FormatRevisionTime(&utcTime, "Y-m-d H:i", "Europe/Helsinki"); got != "2026-07-15 13:30" {
+			t.Fatalf("Y-m-d H:i Helsinki = %q, want 2026-07-15 13:30", got)
+		}
+		if got := issues.FormatRevisionTime(&utcTime, "Y/m/d H:i", "Europe/Helsinki"); got != "2026/07/15 13:30" {
+			t.Fatalf("Y/m/d H:i Helsinki = %q, want 2026/07/15 13:30", got)
+		}
+		if got := issues.FormatRevisionTime(&utcTime, "Y-m-d H:i", "Invalid/Zone"); got != "2026-07-15 10:30" {
+			t.Fatalf("invalid TZ fallback = %q, want 2026-07-15 10:30", got)
+		}
+	})
+
+	// 8. HTML revision view via ?format=html returns <table> and Older revisions link.
+	t.Run("HTMLRevisionView", func(t *testing.T) {
+		store.err = nil
+		ts := time.Date(2026, 7, 15, 10, 30, 0, 0, time.UTC)
+		store.fieldRevs["description"] = []issues.FieldRevision{
+			{Version: 3, Body: "<script>alert(1)</script>", OccurredAt: &ts, Provenance: "web"},
+			{Version: 2, Body: "v2 body", OccurredAt: &ts, Provenance: "web"},
+			{Version: 1, Body: "v1 body", OccurredAt: &ts, Provenance: "web"},
+		}
+		reqHTML := httptest.NewRequest(http.MethodGet, testOrigin+"/workspace/api/issues/22222222-2222-4222-8222-222222222222/revisions?field=description&limit=2&format=html", nil)
+		reqHTML.AddCookie(&http.Cookie{Name: sessionCookie, Value: tok})
+		recHTML := httptest.NewRecorder()
+		if !srv.handleRevisionRoute(recHTML, reqHTML) || recHTML.Code != http.StatusOK {
+			t.Fatalf("GET HTML revisions status = %d, want 200", recHTML.Code)
+		}
+		if ct := recHTML.Header().Get("Content-Type"); !strings.Contains(ct, "text/html") {
+			t.Fatalf("Content-Type = %q, want text/html", ct)
+		}
+		body := recHTML.Body.String()
+		if !strings.Contains(body, "<table>") || !strings.Contains(body, "</table>") {
+			t.Fatalf("HTML response missing <table>: %q", body)
+		}
+		if !strings.Contains(body, "Older revisions") {
+			t.Fatalf("HTML response missing Older revisions link: %q", body)
+		}
+		if !strings.Contains(body, "2026-07-15 10:30") {
+			t.Fatalf("HTML response missing formatted timestamp: %q", body)
+		}
+		if strings.Contains(body, "<script>") || !strings.Contains(body, "&lt;script&gt;alert(1)&lt;/script&gt;") {
+			t.Fatalf("HTML response did not escape body: %q", body)
+		}
+	})
 }
