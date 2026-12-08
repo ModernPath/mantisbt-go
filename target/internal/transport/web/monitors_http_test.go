@@ -57,6 +57,16 @@ func TestWebMonitorsOriginAndPayload(t *testing.T) {
 		t.Fatalf("DELETE monitor status = %d, want 204", rec2.Code)
 	}
 
+	// Chunked/unknown-length empty body on DELETE succeeds with 204.
+	req2Chunked := httptest.NewRequest(http.MethodDelete, testOrigin+"/workspace/api/issues/22222222-2222-4222-8222-222222222222/monitors/bob", bytes.NewBuffer(nil))
+	req2Chunked.ContentLength = -1
+	req2Chunked.AddCookie(&http.Cookie{Name: sessionCookie, Value: tok})
+	req2Chunked.Header.Set("Origin", testOrigin)
+	rec2Chunked := httptest.NewRecorder()
+	if !srv.handleMonitorRoute(rec2Chunked, req2Chunked) || rec2Chunked.Code != http.StatusNoContent {
+		t.Fatalf("chunked empty DELETE monitor status = %d, want 204", rec2Chunked.Code)
+	}
+
 	// URL-escaped target path is unescaped before passing to MonitorStore.
 	req3 := httptest.NewRequest(http.MethodPut, testOrigin+"/workspace/api/issues/22222222-2222-4222-8222-222222222222/monitors/alice%40example.com", nil)
 	req3.AddCookie(&http.Cookie{Name: sessionCookie, Value: tok})

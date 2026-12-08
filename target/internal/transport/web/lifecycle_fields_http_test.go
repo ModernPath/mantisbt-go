@@ -14,7 +14,7 @@ func TestIssueLifecycleFieldsHTTPTransitionPostgres(t *testing.T) {
 	grantStatusConcurrencyWrites(t, db)
 	db.exec(t, `UPDATE project_members SET role_level=70 WHERE project_id=$1 AND actor_id=$2`, pilotProject, firstActor)
 	db.exec(t, `GRANT SELECT, UPDATE ON project_lifecycle_field_policies, project_lifecycle_field_definitions TO `+db.role+`;
-		GRANT SELECT, INSERT, UPDATE ON issue_lifecycle_field_values, issue_custom_filter_values TO `+db.role)
+		GRANT SELECT, INSERT, UPDATE ON issue_lifecycle_field_values, issue_custom_filter_values, issue_custom_filter_fields TO `+db.role)
 
 	db.exec(t, `INSERT INTO project_lifecycle_field_policies (project_id, policy_verified)
 		VALUES ($1::uuid, true)

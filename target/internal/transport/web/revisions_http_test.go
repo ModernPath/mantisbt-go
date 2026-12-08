@@ -267,11 +267,31 @@ func TestWebRevisionsRoutes(t *testing.T) {
 		if !strings.Contains(body, "Older revisions") {
 			t.Fatalf("HTML response missing Older revisions link: %q", body)
 		}
-		if !strings.Contains(body, "2026-07-15 10:30") {
-			t.Fatalf("HTML response missing formatted timestamp: %q", body)
+		if !strings.Contains(body, `<time datetime="2026-07-15T10:30:00Z">2026-07-15 10:30</time>`) {
+			t.Fatalf("HTML response missing <time datetime=...> formatted timestamp: %q", body)
+		}
+		if !strings.Contains(body, "<td>Unavailable</td>") {
+			t.Fatalf("HTML response missing Unavailable actor for nil ActorID: %q", body)
+		}
+		if strings.Contains(body, "Newest revisions") {
+			t.Fatalf("HTML response should not include Newest revisions when before=0: %q", body)
 		}
 		if strings.Contains(body, "<script>") || !strings.Contains(body, "&lt;script&gt;alert(1)&lt;/script&gt;") {
 			t.Fatalf("HTML response did not escape body: %q", body)
+		}
+
+		reqOlder := httptest.NewRequest(http.MethodGet, testOrigin+"/workspace/api/issues/22222222-2222-4222-8222-222222222222/revisions?field=description&before=3&limit=2&format=html&date_format=Y%2Fm%2Fd+H%3Ai&tz=Europe%2FHelsinki", nil)
+		reqOlder.AddCookie(&http.Cookie{Name: sessionCookie, Value: tok})
+		recOlder := httptest.NewRecorder()
+		if !srv.handleRevisionRoute(recOlder, reqOlder) || recOlder.Code != http.StatusOK {
+			t.Fatalf("GET HTML older revisions status = %d, want 200", recOlder.Code)
+		}
+		olderBody := recOlder.Body.String()
+		if !strings.Contains(olderBody, `">Newest revisions</a>`) {
+			t.Fatalf("HTML response missing Newest revisions link when before > 0: %q", olderBody)
+		}
+		if !strings.Contains(olderBody, `<time datetime="2026-07-15T10:30:00Z">2026/07/15 13:30</time>`) {
+			t.Fatalf("HTML response missing custom date_format/tz <time> element: %q", olderBody)
 		}
 	})
 }

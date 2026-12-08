@@ -42,7 +42,8 @@ func ValidateLifecycleFieldValue(def LifecycleFieldDef, raw string) (string, err
 	case "string":
 		trimmed := strings.TrimSpace(raw)
 		n := utf8.RuneCountInString(trimmed)
-		if n == 0 || n > 255 || len(trimmed) > 1020 {
+		allowEmpty := !def.RequiredOnResolve && !def.RequiredOnClose && (def.MinLength == nil || *def.MinLength == 0)
+		if (n == 0 && !allowEmpty) || n > 255 || len(trimmed) > 1020 {
 			return "", ErrLifecycleFieldInvalid
 		}
 		if def.MinLength != nil && (*def.MinLength < 0 || *def.MinLength > 255 || n < *def.MinLength) {

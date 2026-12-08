@@ -42,6 +42,9 @@ func (r *IssueReader) changeIssueLifecycle(ctx context.Context, actor string, dr
 	}
 	defer rollbackNoteTransaction(tx)
 	fieldAction, needsFields := lifecycleFieldAction(draft.Request.Action)
+	if !needsFields && len(draft.Request.Fields) > 0 {
+		return result, issues.ErrInvalidLifecycleAction
+	}
 	var handler string
 	if draft.Request.Action == issues.ResolveIssue {
 		handler = val(draft.Request.Handler)

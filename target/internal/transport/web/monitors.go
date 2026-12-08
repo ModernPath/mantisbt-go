@@ -1,10 +1,12 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/url"
 	"sort"
@@ -156,8 +158,13 @@ func (s *Server) handleMonitorRoute(w http.ResponseWriter, r *http.Request) bool
 			Action string `json:"action"`
 			Proof  string `json:"proof"`
 		}
-		if r.ContentLength != 0 {
-			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		raw, err := io.ReadAll(r.Body)
+		if err != nil {
+			http.Error(w, "Invalid monitor payload.", http.StatusBadRequest)
+			return true
+		}
+		if len(bytes.TrimSpace(raw)) > 0 {
+			if err := json.Unmarshal(raw, &body); err != nil {
 				http.Error(w, "Invalid monitor payload.", http.StatusBadRequest)
 				return true
 			}
@@ -189,7 +196,6 @@ func (s *Server) handleMonitorRoute(w http.ResponseWriter, r *http.Request) bool
 				return true
 			}
 		}
-		var err error
 		if verb == "stop" {
 			err = s.monitors.StopMonitoring(r.Context(), actor, target, issueID)
 		} else {

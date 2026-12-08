@@ -184,6 +184,18 @@ func TestProjectLifecycleFieldsValidationPostgres(t *testing.T) {
 	if dec, err := policies.CheckLifecycleFields(ctx, pool, "bob", projID, issID, projects.LifecycleFieldsClose); err != nil || dec != projects.LifecycleFieldsAllowed {
 		t.Fatalf("valid Close = %v, err=%v", dec, err)
 	}
+	tx, err = pool.Begin(ctx)
+	if err != nil {
+		t.Fatalf("begin tx (optional empty string): %v", err)
+	}
+	if err := policies.SaveIssueLifecycleFieldValues(ctx, tx, "bob", projID, issID, map[string]string{
+		"notes": "",
+	}); err != nil {
+		t.Fatalf("SaveIssueLifecycleFieldValues optional empty string: %v", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatalf("commit (optional empty string): %v", err)
+	}
 
 	// 5. Unverified policy yields LifecycleFieldsUnverified.
 	if _, err := pool.Exec(ctx, `UPDATE project_lifecycle_field_definitions SET policy_verified=false WHERE project_id=$1::uuid AND field_key='pr_num'`, projID); err != nil {
@@ -247,6 +259,14 @@ func TestProjectLifecycleFieldsLegacySyncAndLimitPostgres(t *testing.T) {
 		}
 		if count != 1 {
 			t.Fatalf("issue_custom_filter_values count = %d, want 1", count)
+		}
+		var fieldKind string
+		var readThreshold int
+		if err := pool.QueryRow(ctx, `SELECT kind, read_threshold FROM issue_custom_filter_fields WHERE project_id=$1::uuid AND legacy_field_id=701`, projID).Scan(&fieldKind, &readThreshold); err != nil {
+			t.Fatalf("query issue_custom_filter_fields (%s): %v", want, err)
+		}
+		if fieldKind != "text" || readThreshold != 10 {
+			t.Fatalf("issue_custom_filter_fields = (%q, %d), want (\"text\", 10)", fieldKind, readThreshold)
 		}
 	}
 

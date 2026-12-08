@@ -145,6 +145,16 @@ func (p IssueMovePolicies) SaveIssueLifecycleFieldValues(ctx context.Context, tx
 			return err
 		}
 		if legacyFieldID != nil {
+			kind := "text"
+			if def.FieldType == "enum" {
+				kind = "enum"
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO issue_custom_filter_fields (project_id, legacy_field_id, kind, read_threshold)
+				VALUES ($1::uuid, $2, $3, $4)
+				ON CONFLICT (project_id, legacy_field_id) DO UPDATE SET kind=EXCLUDED.kind, read_threshold=EXCLUDED.read_threshold`,
+				projectID, *legacyFieldID, kind, def.ReadThreshold); err != nil {
+				return err
+			}
 			if def.FieldType == "enum" {
 				if _, err := tx.Exec(ctx, `INSERT INTO issue_custom_filter_values (issue_id, legacy_field_id, choices)
 					VALUES ($1::uuid, $2, ARRAY[$3]::text[])

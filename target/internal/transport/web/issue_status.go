@@ -188,8 +188,8 @@ func decodeIssueLifecycle(body []byte, issueID string) (issues.IssueLifecycleDra
 				draft.Request.Resolution = &resolution
 			}
 		case "fields":
-			var fields map[string]string
-			if json.Unmarshal(value, &fields) != nil || len(fields) > 64 {
+			fields, err := decodeIssueLifecycleFields(value)
+			if err != nil {
 				return issues.IssueLifecycleDraft{}, invalid
 			}
 			draft.Request.Fields = fields
@@ -205,6 +205,42 @@ func decodeIssueLifecycle(body []byte, issueID string) (issues.IssueLifecycleDra
 		return issues.IssueLifecycleDraft{}, invalid
 	}
 	return draft, nil
+}
+
+func decodeIssueLifecycleFields(value json.RawMessage) (map[string]string, error) {
+	fd := json.NewDecoder(bytes.NewReader(value))
+	start, err := fd.Token()
+	if err != nil || start != json.Delim('{') {
+		return nil, issues.ErrInvalidLifecycleAction
+	}
+	fields := make(map[string]string)
+	for fd.More() {
+		keyTok, err := fd.Token()
+		key, isString := keyTok.(string)
+		if err != nil || !isString {
+			return nil, issues.ErrInvalidLifecycleAction
+		}
+		if _, dup := fields[key]; dup {
+			return nil, issues.ErrInvalidLifecycleAction
+		}
+		valTok, err := fd.Token()
+		val, isString := valTok.(string)
+		if err != nil || !isString {
+			return nil, issues.ErrInvalidLifecycleAction
+		}
+		fields[key] = val
+		if len(fields) > 64 {
+			return nil, issues.ErrInvalidLifecycleAction
+		}
+	}
+	end, err := fd.Token()
+	if err != nil || end != json.Delim('}') {
+		return nil, issues.ErrInvalidLifecycleAction
+	}
+	if _, err := fd.Token(); err != io.EOF {
+		return nil, issues.ErrInvalidLifecycleAction
+	}
+	return fields, nil
 }
 
 func writeIssueLifecycleError(w http.ResponseWriter, err error) {
