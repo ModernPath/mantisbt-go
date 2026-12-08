@@ -46,6 +46,10 @@ func (s *Server) handleTagsRoute(w http.ResponseWriter, r *http.Request) bool {
 			if !s.allowMutation(w, actor) {
 				return true
 			}
+			if r.Header.Get("Origin") != s.origin {
+				http.Error(w, "Invalid origin.", http.StatusForbidden)
+				return true
+			}
 			var body struct {
 				Name        string `json:"name"`
 				Description string `json:"description"`
@@ -66,7 +70,15 @@ func (s *Server) handleTagsRoute(w http.ResponseWriter, r *http.Request) bool {
 	}
 	if strings.HasPrefix(path, "/workspace/tags/") && r.Method == http.MethodPatch {
 		actor, signedIn := s.sessions.Actor(requestSession(r))
-		if !signedIn || !s.allowMutation(w, actor) {
+		if !signedIn {
+			http.Error(w, "Sign in required.", http.StatusUnauthorized)
+			return true
+		}
+		if !s.allowMutation(w, actor) {
+			return true
+		}
+		if r.Header.Get("Origin") != s.origin {
+			http.Error(w, "Invalid origin.", http.StatusForbidden)
 			return true
 		}
 		tagID := strings.TrimPrefix(path, "/workspace/tags/")
@@ -88,7 +100,15 @@ func (s *Server) handleTagsRoute(w http.ResponseWriter, r *http.Request) bool {
 	}
 	if strings.HasPrefix(path, "/workspace/tags/") && strings.HasSuffix(path, "/retire") && r.Method == http.MethodPost {
 		actor, signedIn := s.sessions.Actor(requestSession(r))
-		if !signedIn || !s.allowMutation(w, actor) {
+		if !signedIn {
+			http.Error(w, "Sign in required.", http.StatusUnauthorized)
+			return true
+		}
+		if !s.allowMutation(w, actor) {
+			return true
+		}
+		if r.Header.Get("Origin") != s.origin {
+			http.Error(w, "Invalid origin.", http.StatusForbidden)
 			return true
 		}
 		tagID := strings.TrimSuffix(strings.TrimPrefix(path, "/workspace/tags/"), "/retire")
@@ -98,6 +118,73 @@ func (s *Server) handleTagsRoute(w http.ResponseWriter, r *http.Request) bool {
 		}
 		w.WriteHeader(http.StatusNoContent)
 		return true
+	}
+	if strings.HasPrefix(path, issueDetailPath) {
+		rest := strings.TrimPrefix(path, issueDetailPath)
+		if issueID, ok := strings.CutSuffix(rest, "/tags"); ok && issueID != "" && !strings.Contains(issueID, "/") {
+			actor, signedIn := s.sessions.Actor(requestSession(r))
+			if !signedIn {
+				http.Error(w, "Sign in required.", http.StatusUnauthorized)
+				return true
+			}
+			if r.Method == http.MethodGet {
+				list, err := s.tags.ListIssueTags(r.Context(), actor, issueID)
+				if err != nil {
+					writeTagWebError(w, err)
+					return true
+				}
+				writeWebJSON(w, http.StatusOK, map[string]any{"tags": list})
+				return true
+			}
+			if r.Method == http.MethodPost {
+				if !s.allowMutation(w, actor) {
+					return true
+				}
+				if r.Header.Get("Origin") != s.origin {
+					http.Error(w, "Invalid origin.", http.StatusForbidden)
+					return true
+				}
+				var body struct {
+					Names []string `json:"names"`
+				}
+				if json.NewDecoder(r.Body).Decode(&body) != nil {
+					http.Error(w, "Invalid tag.", http.StatusBadRequest)
+					return true
+				}
+				list, err := s.tags.AttachIssueTags(r.Context(), actor, issueID, body.Names)
+				if err != nil {
+					writeTagWebError(w, err)
+					return true
+				}
+				writeWebJSON(w, http.StatusOK, map[string]any{"tags": list})
+				return true
+			}
+			return false
+		}
+		if idx := strings.Index(rest, "/tags/"); idx > 0 && r.Method == http.MethodDelete {
+			issueID := rest[:idx]
+			tagID := rest[idx+len("/tags/"):]
+			if tagID != "" && !strings.Contains(tagID, "/") {
+				actor, signedIn := s.sessions.Actor(requestSession(r))
+				if !signedIn {
+					http.Error(w, "Sign in required.", http.StatusUnauthorized)
+					return true
+				}
+				if !s.allowMutation(w, actor) {
+					return true
+				}
+				if r.Header.Get("Origin") != s.origin {
+					http.Error(w, "Invalid origin.", http.StatusForbidden)
+					return true
+				}
+				if err := s.tags.DetachIssueTag(r.Context(), actor, issueID, tagID); err != nil {
+					writeTagWebError(w, err)
+					return true
+				}
+				w.WriteHeader(http.StatusNoContent)
+				return true
+			}
+		}
 	}
 	return false
 }

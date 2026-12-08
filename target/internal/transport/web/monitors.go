@@ -45,6 +45,10 @@ func (s *Server) handleMonitorRoute(w http.ResponseWriter, r *http.Request) bool
 		if !s.allowMutation(w, actor) {
 			return true
 		}
+		if r.Header.Get("Origin") != s.origin {
+			http.Error(w, "Invalid origin.", http.StatusForbidden)
+			return true
+		}
 		var body struct {
 			Target string `json:"target"`
 			Action string `json:"action"`

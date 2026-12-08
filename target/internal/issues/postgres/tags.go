@@ -139,6 +139,9 @@ func (r *IssueReader) CreateTag(ctx context.Context, actor, name, description st
 		return issues.Tag{}, err
 	}
 	defer rollbackNoteTransaction(tx)
+	if !r.actorHasTagCreatorRole(ctx, tx, actor) {
+		return issues.Tag{}, issues.ErrTagForbidden
+	}
 	var tag issues.Tag
 	err = tx.QueryRow(ctx, `INSERT INTO tag_definitions (name, normalized_name, description, created_by)
 		VALUES ($1, $2, $3, $4)
@@ -168,9 +171,9 @@ func (r *IssueReader) UpdateTag(ctx context.Context, actor, tagID, name, descrip
 		return issues.Tag{}, err
 	}
 	defer rollbackNoteTransaction(tx)
-	var createdBy string
+	var createdBy, oldName, oldNorm, oldDesc string
 	var retired bool
-	if err := tx.QueryRow(ctx, `SELECT created_by, retired_at IS NOT NULL FROM tag_definitions WHERE id=$1::uuid FOR UPDATE`, tagID).Scan(&createdBy, &retired); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT created_by, name, normalized_name, description, retired_at IS NOT NULL FROM tag_definitions WHERE id=$1::uuid FOR UPDATE`, tagID).Scan(&createdBy, &oldName, &oldNorm, &oldDesc, &retired); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return issues.Tag{}, issues.ErrTagNotFound
 		}
@@ -182,11 +185,20 @@ func (r *IssueReader) UpdateTag(ctx context.Context, actor, tagID, name, descrip
 	if createdBy != actor && !r.actorHasAnyManagerRole(ctx, tx, actor) {
 		return issues.Tag{}, issues.ErrTagForbidden
 	}
+	cleanDesc := strings.TrimSpace(description)
+	if clean == oldName && cleanDesc == oldDesc {
+		var tag issues.Tag
+		if err := tx.QueryRow(ctx, `SELECT id::text, name, description, created_by, created_at, retired_at, 0 FROM tag_definitions WHERE id=$1::uuid`, tagID).Scan(
+			&tag.ID, &tag.Name, &tag.Description, &tag.CreatedBy, &tag.CreatedAt, &tag.RetiredAt, &tag.UsageCount); err != nil {
+			return issues.Tag{}, err
+		}
+		return tag, tx.Commit(ctx)
+	}
 	var tag issues.Tag
 	err = tx.QueryRow(ctx, `UPDATE tag_definitions SET name=$2, normalized_name=$3, description=$4
 		WHERE id=$1::uuid
 		RETURNING id::text, name, description, created_by, created_at, retired_at, 0`,
-		tagID, clean, norm, strings.TrimSpace(description)).Scan(
+		tagID, clean, norm, cleanDesc).Scan(
 		&tag.ID, &tag.Name, &tag.Description, &tag.CreatedBy, &tag.CreatedAt, &tag.RetiredAt, &tag.UsageCount)
 	if err != nil {
 		var pgErr *pgconn.PgError
@@ -195,8 +207,12 @@ func (r *IssueReader) UpdateTag(ctx context.Context, actor, tagID, name, descrip
 		}
 		return issues.Tag{}, err
 	}
-	_, _ = tx.Exec(ctx, `INSERT INTO issue_history (issue_id, actor_id, event_type)
-		SELECT issue_id, $2, 'tag_updated' FROM issue_tag_associations WHERE tag_id=$1::uuid`, tagID, actor)
+	if norm != oldNorm || cleanDesc != oldDesc {
+		if _, err := tx.Exec(ctx, `INSERT INTO issue_history (issue_id, actor_id, event_type)
+			SELECT issue_id, $2, 'tag_updated' FROM issue_tag_associations WHERE tag_id=$1::uuid`, tagID, actor); err != nil {
+			return issues.Tag{}, err
+		}
+	}
 	return tag, tx.Commit(ctx)
 }
 
@@ -223,7 +239,7 @@ func (r *IssueReader) RetireTag(ctx context.Context, actor, tagID string) error 
 	if createdBy != actor && !r.actorHasAnyManagerRole(ctx, tx, actor) {
 		return issues.ErrTagForbidden
 	}
-	// Recheck every linked issue is readable by actor before retiring any link.
+	// Recheck every linked issue is readable, writable, and detachable by actor before retiring any link.
 	cte, args, err := r.AuthorizedIssues(ctx, tx, actor, "", issues.ReadDetail)
 	if err != nil {
 		return err
@@ -231,11 +247,21 @@ func (r *IssueReader) RetireTag(ctx context.Context, actor, tagID string) error 
 	var unauthorized int
 	if err := tx.QueryRow(ctx, cte+` SELECT count(*) FROM issue_tag_associations a
 		LEFT JOIN authorized_issues ai ON ai.id=a.issue_id
-		WHERE a.tag_id=$4::uuid AND ai.id IS NULL`, append(args, tagID)...).Scan(&unauthorized); err != nil {
+		LEFT JOIN issue_tag_policies p ON p.project_id=ai.project_id
+		WHERE a.tag_id=$4::uuid AND (
+			ai.id IS NULL OR ai.status = 'closed' OR ai.read_role IS NULL OR (
+				ai.read_role < coalesce(p.detach_threshold, 55)
+				AND NOT ((a.attached_by=$1 OR $5=$1) AND ai.read_role >= coalesce(p.detach_own_threshold, 25))
+			)
+		)`, append(args, tagID, createdBy)...).Scan(&unauthorized); err != nil {
 		return err
 	}
 	if unauthorized > 0 {
 		return issues.ErrTagForbidden
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO issue_history (issue_id, actor_id, event_type)
+		SELECT issue_id, $2, 'tag_detached' FROM issue_tag_associations WHERE tag_id=$1::uuid`, tagID, actor); err != nil {
+		return err
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM issue_tag_associations WHERE tag_id=$1::uuid`, tagID); err != nil {
 		return err
@@ -266,34 +292,27 @@ func (r *IssueReader) AttachIssueTags(ctx context.Context, actor, issueID string
 	if state.role == nil || *state.role < pol.attach {
 		return nil, issues.ErrTagForbidden
 	}
+	var added int64
 	for _, raw := range names {
 		clean, norm, err := issues.NormalizeTagName(raw)
 		if err != nil {
 			return nil, err
 		}
-		var tagID string
-		var retired bool
-		err = tx.QueryRow(ctx, `SELECT id::text, retired_at IS NOT NULL FROM tag_definitions WHERE normalized_name=$1`, norm).Scan(&tagID, &retired)
-		if errors.Is(err, pgx.ErrNoRows) {
-			if *state.role < pol.create {
-				return nil, issues.ErrTagForbidden
-			}
-			if err := tx.QueryRow(ctx, `INSERT INTO tag_definitions (name, normalized_name, created_by) VALUES ($1, $2, $3) RETURNING id::text`,
-				clean, norm, actor).Scan(&tagID); err != nil {
-				return nil, err
-			}
-		} else if err != nil {
-			return nil, err
-		} else if retired {
-			return nil, issues.ErrTagRetired
-		}
-		if _, err := tx.Exec(ctx, `INSERT INTO issue_tag_associations (issue_id, tag_id, attached_by) VALUES ($1::uuid, $2::uuid, $3)
-			ON CONFLICT (issue_id, tag_id) DO NOTHING`, issueID, tagID, actor); err != nil {
+		tagID, err := r.resolveOrCreateTagTx(ctx, tx, actor, clean, norm, *state.role >= pol.create)
+		if err != nil {
 			return nil, err
 		}
+		ct, err := tx.Exec(ctx, `INSERT INTO issue_tag_associations (issue_id, tag_id, attached_by) VALUES ($1::uuid, $2::uuid, $3)
+			ON CONFLICT (issue_id, tag_id) DO NOTHING`, issueID, tagID, actor)
+		if err != nil {
+			return nil, err
+		}
+		added += ct.RowsAffected()
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO issue_history (issue_id, actor_id, event_type) VALUES ($1::uuid, $2, 'tag_attached')`, issueID, actor); err != nil {
-		return nil, err
+	if added > 0 {
+		if _, err := tx.Exec(ctx, `INSERT INTO issue_history (issue_id, actor_id, event_type) VALUES ($1::uuid, $2, 'tag_attached')`, issueID, actor); err != nil {
+			return nil, err
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err
@@ -318,15 +337,17 @@ func (r *IssueReader) DetachIssueTag(ctx context.Context, actor, issueID, tagID 
 	if err != nil {
 		return err
 	}
-	var attachedBy string
-	err = tx.QueryRow(ctx, `SELECT attached_by FROM issue_tag_associations WHERE issue_id=$1::uuid AND tag_id=$2::uuid FOR UPDATE`, issueID, tagID).Scan(&attachedBy)
+	var attachedBy, tagCreatedBy string
+	err = tx.QueryRow(ctx, `SELECT a.attached_by, d.created_by FROM issue_tag_associations a
+		JOIN tag_definitions d ON d.id=a.tag_id
+		WHERE a.issue_id=$1::uuid AND a.tag_id=$2::uuid FOR UPDATE OF a`, issueID, tagID).Scan(&attachedBy, &tagCreatedBy)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return issues.ErrTagNotFound
+		return tx.Commit(ctx)
 	}
 	if err != nil {
 		return err
 	}
-	if state.role == nil || (*state.role < pol.detach && !(attachedBy == actor && *state.role >= pol.detachOwn)) {
+	if state.role == nil || (*state.role < pol.detach && !((attachedBy == actor || tagCreatedBy == actor) && *state.role >= pol.detachOwn)) {
 		return issues.ErrTagForbidden
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM issue_tag_associations WHERE issue_id=$1::uuid AND tag_id=$2::uuid`, issueID, tagID); err != nil {
@@ -361,46 +382,42 @@ func (r *IssueReader) ReconcileIssueTags(ctx context.Context, actor, issueID str
 		if err != nil {
 			return nil, err
 		}
-		var tagID string
-		var retired bool
-		err = tx.QueryRow(ctx, `SELECT id::text, retired_at IS NOT NULL FROM tag_definitions WHERE normalized_name=$1`, norm).Scan(&tagID, &retired)
-		if errors.Is(err, pgx.ErrNoRows) {
-			if state.role == nil || *state.role < pol.create || *state.role < pol.attach {
-				return nil, issues.ErrTagForbidden
-			}
-			if err := tx.QueryRow(ctx, `INSERT INTO tag_definitions (name, normalized_name, created_by) VALUES ($1, $2, $3) RETURNING id::text`,
-				clean, norm, actor).Scan(&tagID); err != nil {
-				return nil, err
-			}
-		} else if err != nil {
+		if state.role == nil || *state.role < pol.attach {
+			return nil, issues.ErrTagForbidden
+		}
+		tagID, err := r.resolveOrCreateTagTx(ctx, tx, actor, clean, norm, *state.role >= pol.create)
+		if err != nil {
 			return nil, err
-		} else if retired {
-			return nil, issues.ErrTagRetired
 		}
 		desired[tagID] = clean
 	}
-	rows, err := tx.Query(ctx, `SELECT tag_id::text, attached_by FROM issue_tag_associations WHERE issue_id=$1::uuid FOR UPDATE`, issueID)
+	rows, err := tx.Query(ctx, `SELECT a.tag_id::text, a.attached_by, d.created_by FROM issue_tag_associations a
+		JOIN tag_definitions d ON d.id=a.tag_id
+		WHERE a.issue_id=$1::uuid FOR UPDATE OF a`, issueID)
 	if err != nil {
 		return nil, err
 	}
-	existing := make(map[string]string)
+	type assocOwner struct{ attachedBy, createdBy string }
+	existing := make(map[string]assocOwner)
 	for rows.Next() {
-		var tid, att string
-		if err := rows.Scan(&tid, &att); err != nil {
+		var tid, att, cb string
+		if err := rows.Scan(&tid, &att, &cb); err != nil {
 			rows.Close()
 			return nil, err
 		}
-		existing[tid] = att
+		existing[tid] = assocOwner{attachedBy: att, createdBy: cb}
 	}
 	rows.Close()
-	for tid, att := range existing {
+	changed := false
+	for tid, owner := range existing {
 		if _, keep := desired[tid]; !keep {
-			if state.role == nil || (*state.role < pol.detach && !(att == actor && *state.role >= pol.detachOwn)) {
+			if state.role == nil || (*state.role < pol.detach && !((owner.attachedBy == actor || owner.createdBy == actor) && *state.role >= pol.detachOwn)) {
 				return nil, issues.ErrTagForbidden
 			}
 			if _, err := tx.Exec(ctx, `DELETE FROM issue_tag_associations WHERE issue_id=$1::uuid AND tag_id=$2::uuid`, issueID, tid); err != nil {
 				return nil, err
 			}
+			changed = true
 		}
 	}
 	for tid := range desired {
@@ -411,15 +428,62 @@ func (r *IssueReader) ReconcileIssueTags(ctx context.Context, actor, issueID str
 			if _, err := tx.Exec(ctx, `INSERT INTO issue_tag_associations (issue_id, tag_id, attached_by) VALUES ($1::uuid, $2::uuid, $3)`, issueID, tid, actor); err != nil {
 				return nil, err
 			}
+			changed = true
 		}
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO issue_history (issue_id, actor_id, event_type) VALUES ($1::uuid, $2, 'tags_reconciled')`, issueID, actor); err != nil {
-		return nil, err
+	if changed {
+		if _, err := tx.Exec(ctx, `INSERT INTO issue_history (issue_id, actor_id, event_type) VALUES ($1::uuid, $2, 'tags_reconciled')`, issueID, actor); err != nil {
+			return nil, err
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
 	return r.ListIssueTags(ctx, actor, issueID)
+}
+
+func (r *IssueReader) resolveOrCreateTagTx(ctx context.Context, tx pgx.Tx, actor, clean, norm string, canCreate bool) (string, error) {
+	var tagID string
+	var retired bool
+	err := tx.QueryRow(ctx, `SELECT id::text, retired_at IS NOT NULL FROM tag_definitions WHERE normalized_name=$1`, norm).Scan(&tagID, &retired)
+	if errors.Is(err, pgx.ErrNoRows) {
+		if !canCreate {
+			return "", issues.ErrTagForbidden
+		}
+		_, _ = tx.Exec(ctx, `SAVEPOINT sp_tag_create`)
+		err = tx.QueryRow(ctx, `INSERT INTO tag_definitions (name, normalized_name, created_by) VALUES ($1, $2, $3) RETURNING id::text`,
+			clean, norm, actor).Scan(&tagID)
+		if err != nil {
+			var pgErr *pgconn.PgError
+			if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+				_, _ = tx.Exec(ctx, `ROLLBACK TO SAVEPOINT sp_tag_create`)
+				if err2 := tx.QueryRow(ctx, `SELECT id::text, retired_at IS NOT NULL FROM tag_definitions WHERE normalized_name=$1`, norm).Scan(&tagID, &retired); err2 != nil {
+					return "", err2
+				}
+				if retired {
+					return "", issues.ErrTagRetired
+				}
+				return tagID, nil
+			}
+			return "", err
+		}
+		_, _ = tx.Exec(ctx, `RELEASE SAVEPOINT sp_tag_create`)
+		return tagID, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if retired {
+		return "", issues.ErrTagRetired
+	}
+	return tagID, nil
+}
+
+func (r *IssueReader) actorHasTagCreatorRole(ctx context.Context, tx pgx.Tx, actor string) bool {
+	var ok bool
+	_ = tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM project_members WHERE actor_id=$1 AND role_level>=25)
+		OR EXISTS (SELECT 1 FROM project_actor_roles WHERE actor_id=$1 AND role_level>=25)`, actor).Scan(&ok)
+	return ok
 }
 
 func (r *IssueReader) actorHasAnyManagerRole(ctx context.Context, tx pgx.Tx, actor string) bool {
