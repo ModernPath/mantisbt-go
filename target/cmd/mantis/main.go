@@ -49,6 +49,14 @@ func main() {
 		// Epic 971: recovery manifest, backup and verify (SR-382, SR-383).
 		os.Exit(runRecovery(os.Args[1:], os.Getenv, os.Stdout))
 	}
+	if len(os.Args) > 1 && os.Args[1] == "reconcile" {
+		// Epic 975: bidirectional manifest reconciliation.
+		os.Exit(runReconcile(os.Args[1:], os.Getenv, os.Stdout))
+	}
+	if len(os.Args) > 1 && os.Args[1] == "archive" {
+		// Epic 980: retired-feature archive export and verify.
+		os.Exit(runArchive(os.Args[1:], os.Stdout))
+	}
 	if len(os.Args) > 1 && os.Args[1] == "migrate" {
 		if len(os.Args) != 3 {
 			log.Fatal("usage: mantis migrate plan|apply")
@@ -105,6 +113,7 @@ func main() {
 		issueReader := reportstore.NewIssueReader(pool, reader, app.IssueProfiles{Identity: sessions})
 		handler.AttachIssueRead(issues.NewReading(issueReader))
 		handler.AttachAttachmentReader(issueReader)
+		handler.AttachLegacyLinks(operations.NewLegacyLinkStore(pool))
 		if err := handler.AttachAttachmentUpload(issueReader); err != nil {
 			log.Fatal("could not initialize issue attachment upload")
 		}

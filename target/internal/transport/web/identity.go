@@ -56,6 +56,7 @@ type Server struct {
 	noteDelete           *noteDeleteHandler
 	diagnostics          *diagnostics
 	readiness            Readiness
+	legacyLinks          LegacyLinkResolver
 }
 
 func New(sessions *identity.Service, authority, origin string) *Server {
@@ -150,6 +151,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.administratorOnly(w, r, s.checkInstallation)
 	case databaseStatisticsPath:
 		s.administratorOnly(w, r, s.databaseStatistics)
+	case "/view.php", "/bug_view_page.php", "/file_download.php", "/view_all_bug_page.php":
+		s.legacyLink(w, r, path)
 	case workspacePath:
 		if r.Method != http.MethodGet {
 			methodNotAllowed(w, "GET")
